@@ -320,6 +320,13 @@ table.comp tr.sec td{background:transparent;font-weight:700;font-size:13px;color
 .banner-prem>div{flex:1 1 300px}
 .banner-prem h3{margin:10px 0 6px;color:#fff}
 .banner-prem p{margin:0;color:#dfe8e2;line-height:1.5}
+.planes-reg{display:flex;flex-direction:column;gap:8px}
+.plan-op{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #E4E1D8;border-radius:12px;padding:12px;background:#fff;cursor:pointer}
+.plan-op input{margin-top:3px;accent-color:#173A2A}
+.plan-op span{display:flex;flex-direction:column;gap:3px}
+.plan-op small{color:#5E6B63;font-size:13px;line-height:1.4}
+.plan-op.prem{border-color:#F4D58A;background:#FFF8E7}
+.plan-op:has(input:checked){border-color:#173A2A;box-shadow:0 0 0 2px rgba(23,58,42,.12)}
 
 </style>
 </head>
@@ -343,7 +350,7 @@ const CONFIG = {
   DIAS_GRACIA: 7,               // días para pagar la comisión antes de pausar el perfil
   PRECIO_DESTACADO: 2500,       // $ por 7 días (Market)
   // Plan Premium (vecinos, emprendedores y profesionales)
-  PREMIUM_PRECIO: 'USD 10',
+  PREMIUM_PRECIO: '$40.000', PREMIUM_MONTO: 40000,  // por mes
   LIMITE_GRATIS: 5,             // publicaciones activas en el plan gratis
   FOTOS_GRATIS: 3, FOTOS_PREMIUM: 10,
   DIAS_VIGENCIA: 30,            // las publicaciones gratis duran 30 días
@@ -1273,6 +1280,7 @@ function abrirLogin(aviso = '', modo = 'entrar', tipo = 'vecino'){
         <label>WhatsApp <span class="ayuda">Para coordinar. Solo lo ven usuarios registrados.</span><input name="whatsapp" inputmode="tel" placeholder="11 5555 5555" required></label>
         <label>Email<input type="email" name="email" required autocomplete="email"></label>
         <label>Contraseña<input type="password" name="password" minlength="6" required autocomplete="new-password"></label>
+        ${elegirPlan()}
         <label class="chk"><input type="checkbox" required><span>Acepto los <a href="#" data-a="terminos">términos y condiciones</a> y la <a href="#" data-a="privacidad">política de privacidad</a>.</span></label>
         <button class="btn full">Crear cuenta</button>
       </form>
@@ -1280,11 +1288,24 @@ function abrirLogin(aviso = '', modo = 'entrar', tipo = 'vecino'){
     ${demoUsers}
   </div>`);
 }
+// Elegir plan al registrarse
+const elegirPlan = () => `<div class="planes-reg">
+  <div style="font-size:14px;font-weight:600;margin-bottom:8px">Elegí tu plan</div>
+  <label class="plan-op"><input type="radio" name="plan" value="gratis" checked><span><b>Gratis</b><small>Hasta ${CONFIG.LIMITE_GRATIS} publicaciones de ${CONFIG.DIAS_VIGENCIA} días, ${CONFIG.FOTOS_GRATIS} fotos cada una. Pedir presupuestos es siempre gratis.</small></span></label>
+  <label class="plan-op prem"><input type="radio" name="plan" value="premium"><span><b>★ Premium · ${CONFIG.PREMIUM_PRECIO} por mes</b><small>Publicaciones ilimitadas y sin vencimiento, ${CONFIG.MAX_DESTACADAS} destacadas, estadísticas y, si sos profesional, mitad de comisión y primer lugar en tu rubro. <a href="#" data-a="premium-info">Ver todos los beneficios</a></small></span></label>
+</div>`;
+async function despuesDelPlan(plan){
+  if (plan !== 'premium' || !S.perfil || yoPremium()) return;
+  if (S.api.demo){ document.querySelector('[data-a="premium-pagar"]') || await abrirPremium(); return; }
+  try { await S.api.pedirPremium(); } catch {}
+  await abrirPremium();
+}
 const huellaOk = () => !!(window.PublicKeyCredential && window.isSecureContext);
 const huellaClave = id => 'cm-huella-' + id;
-async function despuesDeEntrar(p){
+async function despuesDeEntrar(p, plan){
   if (!p){ const n = await S.api.usuarioSinPerfil(); if (n) return abrirOnboarding(n); return; }
   S.perfil = p; S.cache = {}; S.miPro = await S.api.miProfesional(); cerrarModal(); toast(`¡Hola, ${nombreCorto(p.nombre)}!`); render();
+  if (plan === 'premium' && !yoPremium()) return despuesDelPlan(plan);
   ofrecerHuella();
 }
 function ofrecerHuella(){
@@ -1319,6 +1340,7 @@ function abrirOnboarding(n, tipo = 'vecino'){
         <label>Lote<input name="lote" required maxlength="10"></label>
       </div>
       <label>WhatsApp <span class="ayuda">Para coordinar. Solo lo ven usuarios registrados.</span><input name="whatsapp" inputmode="tel" placeholder="11 5555 5555" required></label>
+      ${elegirPlan()}
       <label class="chk"><input type="checkbox" required><span>Acepto los <a href="#" data-a="terminos">términos y condiciones</a> y la <a href="#" data-a="privacidad">política de privacidad</a>.</span></label>
       <button class="btn full">Empezar</button>
     </form>
@@ -1458,7 +1480,7 @@ async function abrirPremium(){
     ? `<div class="exito">Tu Premium está activo hasta el ${fecha(S.perfil.premium_hasta)}. ¡Gracias por apoyar a ${NOMBRE}!</div>`
     : !S.perfil ? `<button class="btn full" data-a="login">Ingresá para hacerte Premium</button>`
     : sol ? `<div class="exito">¡Recibimos tu pedido! Te escribimos por WhatsApp al ${esc(S.perfil.whatsapp)} para coordinar el pago y activarlo.</div>`
-    : S.api.demo ? `<button class="btn mp full" data-a="premium-pagar">Pagar ${CONFIG.PREMIUM_PRECIO} con Mercado Pago</button>`
+    : S.api.demo ? `<button class="btn mp full" data-a="premium-pagar">Pagar ${CONFIG.PREMIUM_PRECIO} por mes con Mercado Pago</button>`
     : `<button class="btn full" data-a="premium-pedir">Quiero ser Premium</button><p class="nota" style="text-align:center">Te escribimos por WhatsApp para coordinar el pago. Lo activamos en el día.</p>`;
   abrirModal(`<div class="cuerpo premium">
     <span class="sello-prem grande">★ Premium</span>
@@ -1762,17 +1784,19 @@ function terminos(){
     <h4>4. Bien Hecho</h4>
     <p>Sumarse como profesional es gratis. Cada profesional es independiente y responsable de su trabajo, sus herramientas, materiales, seguros, matrículas e inscripciones fiscales, y de cumplir las normas de ingreso de cada barrio. Para poder ingresar a los barrios, el profesional informa su DNI, patente y vehículo, que solo se comparten con el cliente que aceptó su presupuesto.</p>
     <p>Por cada trabajo confirmado por el cliente, el profesional paga a ${NOMBRE} una comisión fija según el monto del presupuesto: ${tr}. El primer trabajo de cada profesional no paga comisión. Si el cliente paga por la Plataforma, la comisión se descuenta en el momento. Si paga en mano, el profesional tiene ${CONFIG.DIAS_GRACIA} días para pagarla; vencido ese plazo, su perfil se pausa y deja de aparecer en las búsquedas hasta que la pague.</p>
-    <h4>5. Pagos</h4>
+    <h4>5. Plan gratis y plan Premium</h4>
+    <p>Usar ${NOMBRE} es gratis. El plan gratis permite hasta ${CONFIG.LIMITE_GRATIS} publicaciones activas en el Market, con ${CONFIG.FOTOS_GRATIS} fotos cada una, que duran ${CONFIG.DIAS_VIGENCIA} días y se pueden renovar. El plan Premium cuesta ${CONFIG.PREMIUM_PRECIO} por mes y suma: publicaciones ilimitadas y sin vencimiento, hasta ${CONFIG.FOTOS_PREMIUM} fotos, ${CONFIG.MAX_DESTACADAS} publicaciones destacadas a la vez, subir publicaciones al inicio una vez por día, estadísticas de vistas y contactos y, para profesionales, 50% menos de comisión, primer lugar en su rubro y hasta ${CONFIG.FOTOS_PRO_PREMIUM} fotos de sus trabajos. Se paga por mes adelantado, se renueva cada mes y se puede cancelar cuando quieras; al vencer sin renovar, la cuenta vuelve al plan gratis y las publicaciones pasan a tener vencimiento. El precio puede actualizarse con aviso previo de 30 días.</p>
+    <h4>6. Pagos</h4>
     <p>Los pagos dentro de la Plataforma se procesan a través de Mercado Pago y se rigen también por sus términos. ${NOMBRE} no guarda los datos de tu tarjeta.</p>
-    <h4>6. Calificaciones y reseñas</h4>
+    <h4>7. Calificaciones y reseñas</h4>
     <p>Solo pueden calificar los usuarios que efectivamente compraron o contrataron, una vez por operación. Las reseñas tienen que ser verdaderas y respetuosas. Podemos quitar reseñas falsas, ofensivas o que incluyan datos personales de terceros.</p>
-    <h4>7. Contenido y conductas prohibidas</h4>
+    <h4>8. Contenido y conductas prohibidas</h4>
     <p>No se puede publicar: productos ilegales, robados o falsificados; armas, drogas, medicamentos o bebidas alcohólicas sin habilitación; animales en venta; contenido ofensivo, discriminatorio o engañoso; ni usar la Plataforma para molestar a otros vecinos o evitar el pago de comisiones.</p>
-    <h4>8. Responsabilidad</h4>
+    <h4>9. Responsabilidad</h4>
     <p>${NOMBRE} pone los medios razonables para que la Plataforma funcione bien y para verificar a los profesionales, pero no garantiza el resultado de las operaciones entre usuarios. En la medida que lo permita la ley, ${NOMBRE} no responde por daños derivados de productos o servicios ofrecidos por los usuarios. Nada de esto limita los derechos que te reconoce la Ley 24.240 de Defensa del Consumidor.</p>
-    <h4>9. Cambios</h4>
+    <h4>10. Cambios</h4>
     <p>Podemos actualizar estos términos. Si el cambio es importante, te lo vamos a avisar en la Plataforma antes de que entre en vigencia.</p>
-    <h4>10. Ley aplicable y contacto</h4>
+    <h4>11. Ley aplicable y contacto</h4>
     <p>Rigen las leyes de la República Argentina. Ante cualquier conflicto, son competentes los tribunales ordinarios de la Ciudad Autónoma de Buenos Aires, sin perjuicio de los derechos del consumidor a reclamar en su domicilio. Para consultas o reclamos, escribinos desde la sección de ayuda o por WhatsApp.</p>
     ${LEGAL_PIE}</div>`);
 }
@@ -1842,7 +1866,8 @@ document.addEventListener('click', async e => {
         await S.api.recuperar(email); $('#msg-login').innerHTML = `<div class="exito">Te mandamos un email a ${esc(email)} para crear una contraseña nueva.</div>`; break; }
       case 'privacidad': privacidad(); break;
       case 'premium': await abrirPremium(); break;
-      case 'premium-pagar': checkout(`${NOMBRE} Premium · 1 mes`, S.perfil.nombre, 0, async () => { await S.api.pedirPremium(); S.perfil = await S.api.perfil(); await recargarDatos(); cerrarModal(); toast('¡Ya sos Premium! Disfrutá los beneficios'); render(); }, CONFIG.PREMIUM_PRECIO); break;
+      case 'premium-info': { const box = el.closest('.planes-reg'); if (!box.querySelector('table')) box.insertAdjacentHTML('beforeend', `<div class="scroll-x" style="margin-top:10px"><table class="comp"><thead><tr><th></th><th>Gratis</th><th class="p">Premium</th></tr></thead><tbody>${BENEFICIOS.map(([b, g, p]) => g === null ? `<tr class="sec"><td colspan="3">${b}</td></tr>` : `<tr><td>${b}</td><td>${g}</td><td class="p">${p}</td></tr>`).join('')}</tbody></table></div>`); break; }
+      case 'premium-pagar': checkout(`${NOMBRE} Premium · 1 mes`, S.perfil.nombre, CONFIG.PREMIUM_MONTO, async () => { await S.api.pedirPremium(); S.perfil = await S.api.perfil(); await recargarDatos(); cerrarModal(); toast('¡Ya sos Premium! Disfrutá los beneficios'); render(); }); break;
       case 'premium-pedir': el.disabled = true; await S.api.pedirPremium(); await abrirPremium(); toast('¡Pedido enviado! Te escribimos por WhatsApp'); break;
       case 'renovar': await S.api.renovar(Number(id)); S.productos = await S.api.productos(); toast(`Renovada por ${CONFIG.DIAS_VIGENCIA} días`); renderPanel(); break;
       case 'subir': await S.api.subir(Number(id)); S.productos = await S.api.productos(); toast('¡Listo! Tu publicación está arriba de todo'); renderPanel(); break;
@@ -1969,11 +1994,12 @@ document.addEventListener('submit', async e => {
       const d = Object.fromEntries(new FormData(form));
       const r = await S.api.registrar(d);
       if (r.confirmar){ $('#msg-login').innerHTML = `<div class="exito">¡Listo! Te mandamos un email a ${esc(d.email)}. Confirmalo y después ingresá.</div>`; form.remove(); return; }
-      return despuesDeEntrar(r.perfil);
+      return despuesDeEntrar(r.perfil, d.plan);
     }
     if (f === 'onboarding'){
       const d = Object.fromEntries(new FormData(form)); d.terminos_version = CONFIG.TERMINOS_VERSION; if (!d.avatar_url) delete d.avatar_url;
-      return despuesDeEntrar(await S.api.registrarPerfil(d));
+      const plan = d.plan; delete d.plan;
+      return despuesDeEntrar(await S.api.registrarPerfil(d), plan);
     }
     if (f === 'perfil'){
       const d = Object.fromEntries(new FormData(form)); d.barrio_id = Number(d.barrio_id);

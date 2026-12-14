@@ -99,3 +99,10 @@ table.comp tr.sec td{background:transparent;font-weight:700;font-size:13px;color
 .banner-prem>div{flex:1 1 300px}
 .banner-prem h3{margin:10px 0 6px;color:#fff}
 .banner-prem p{margin:0;color:#dfe8e2;line-height:1.5}
+.planes-reg{display:flex;flex-direction:column;gap:8px}
+.plan-op{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #E4E1D8;border-radius:12px;padding:12px;background:#fff;cursor:pointer}
+.plan-op input{margin-top:3px;accent-color:#173A2A}
+.plan-op span{display:flex;flex-direction:column;gap:3px}
+.plan-op small{color:#5E6B63;font-size:13px;line-height:1.4}
+.plan-op.prem{border-color:#F4D58A;background:#FFF8E7}
+.plan-op:has(input:checked){border-color:#173A2A;box-shadow:0 0 0 2px rgba(23,58,42,.12)}
