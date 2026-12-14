@@ -345,9 +345,8 @@ const CONFIG = {
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJoZ21jcXBqcmxic3VhcHRmb2lzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg5Mjc4MjAsImV4cCI6MjA4NDUwMzgyMH0.AirGptESBl2C3rDyWJgU5cCMEe3dQT9lLo1_sdQgPcQ',
   TERMINOS_VERSION: '2026-12',
   GOOGLE: false,                // pasar a true cuando Google esté activado en Supabase
-  // Comisión de Bien Hecho por trabajo confirmado (monto fijo por tramo)
-  TRAMOS: [ {hasta: 50000, fee: 1500}, {hasta: 200000, fee: 4000}, {hasta: Infinity, fee: 8000} ],
-  DIAS_GRACIA: 7,               // días para pagar la comisión antes de pausar el perfil
+  // La comisión de Bien Hecho (% por trabajo) se edita desde Administración > Ajustes
+  VAPID_PUBLICA: 'BMNbOit0-KjipIDt7q8sv3uktIqVgQAVcGAhZTpvS_a_IClINj3KhSRxN0zBHogkg0CrBJwpaH8PAUQ1ZvuCsWs',
   PRECIO_DESTACADO: 2500,       // $ por 7 días (Market)
   // Plan Premium (vecinos, emprendedores y profesionales)
   PREMIUM_PRECIO: '$40.000', PREMIUM_MONTO: 40000,  // por mes
@@ -396,7 +395,12 @@ const cat = id => CATEGORIAS.find(c => c.id === id) || CATEGORIAS[7];
 const rubro = id => RUBROS.find(r => r.id === id) || {id, label: id, icon:'🛠️'};
 const foto = id => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=800&q=70`;
 const HERO = 'https://images.unsplash.com/photo-1636301587190-88cbb412fea0?auto=format&fit=crop&w=1800&q=70';
-const comisionDe = monto => CONFIG.TRAMOS.find(t => monto <= t.hasta).fee;
+const CONF_BASE = {comision_pct: 8, primer_gratis: true, dias_gracia: 7, dias_confirmacion: 3};
+const cfg = () => ({...CONF_BASE, ...(typeof S !== 'undefined' && S.config || {})});
+const pct = () => Number(cfg().comision_pct).toLocaleString('es-AR');
+const comisionDe = (monto, c = cfg()) => Math.round(Number(monto || 0) * Number(c.comision_pct) / 100);
+const publicado = t => t.estado === 'confirmado' && !t.disputa && (t.comision_pagada || !(Number(t.comision) > 0));
+const montoT = t => Number(t.monto_final || t.monto || 0);
 
 // ---------- utilidades ----------
 const $ = s => document.querySelector(s);
@@ -452,16 +456,20 @@ const galeriaPro = p => galeria({ fotos: (p.fotos && p.fotos.length ? p.fotos : 
 const precioTxt = p => `${pesos(p.precio)}${p.tipo_item === 'servicio' && p.unidad ? ` <small>${esc(p.unidad)}</small>` : ''}`;
 
 // Estadísticas de profesionales a partir de los trabajos (se usa en modo prueba)
-function calcularStats(trabajos){
+function calcularStats(trabajos, c = cfg()){
   const st = {};
-  const limite = Date.now() - CONFIG.DIAS_GRACIA * 864e5;
+  const limite = Date.now() - c.dias_gracia * 864e5;
   trabajos.forEach(t => {
-    const s = st[t.profesional_id] ??= {trabajos:0, suma:0, cantidad:0, barrios:{}, deuda:0, pausado:false};
-    if (t.estado === 'confirmado'){
+    const s = st[t.profesional_id] ??= {trabajos:0, suma:0, cantidad:0, barrios:{}, deuda:0, pausado:false, pedidos:0, esperando:0};
+    if ((t.origen || 'app') === 'app' && t.estado !== 'cancelado') s.pedidos++;
+    if (publicado(t)){
       s.trabajos++;
       (s.barrios[t.barrio_id] ??= new Set()).add(t.cliente_id);
       if (t.calificacion){ s.suma += t.calificacion; s.cantidad++; }
-      if (!t.comision_pagada && t.comision > 0){ s.deuda += Number(t.comision); if (new Date(t.confirmado_at).getTime() < limite) s.pausado = true; }
+    }
+    if (t.estado === 'confirmado' && !t.comision_pagada && t.comision > 0 && !t.disputa){
+      s.deuda += Number(t.comision); if (t.calificacion) s.esperando++;
+      if (new Date(t.confirmado_at).getTime() < limite) s.pausado = true;
     }
   });
   Object.values(st).forEach(s => { s.promedio = s.cantidad ? s.suma / s.cantidad : 0; s.barrios = Object.fromEntries(Object.entries(s.barrios).map(([k, v]) => [k, v.size])); });
@@ -471,7 +479,7 @@ function calcularStats(trabajos){
 // =====================================================================
 //  MODO PRUEBA (datos de ejemplo guardados en este navegador)
 // =====================================================================
-const CLAVE = 'country-market-demo-v2';
+const CLAVE = 'country-market-demo-v3';
 function semilla(){
   const dias = n => new Date(Date.now() + n * 864e5).toISOString();
   const db = { pid:1, oid:1, tid:1, gid:1, actual:null,
@@ -512,7 +520,7 @@ function semilla(){
   const T = (profesional_id, cliente_id, monto, diasAtras, calificacion, extra = {}) => {
     const c = db.profiles.find(p => p.id === cliente_id), pro = db.profesionales.find(p => p.id === profesional_id);
     const previos = db.trabajos.filter(t => t.profesional_id === profesional_id && t.estado === 'confirmado').length;
-    const t = {id: db.tid++, grupo: db.gid++, cliente_id, profesional_id, rubro: pro.rubro, barrio_id: c.barrio_id, descripcion: 'Trabajo en la casa', fecha_deseada: dias(-diasAtras - 3).slice(0, 10), franja:'mañana', monto, mensaje:'', estado:'confirmado', pago: extra.pago || 'mano', comision: previos === 0 ? 0 : comisionDe(monto), comision_pagada: true, calificacion, resena: calificacion ? resenas[(db.tid + calificacion) % resenas.length] : '', created_at: dias(-diasAtras - 4), confirmado_at: dias(-diasAtras), ...extra};
+    const t = {id: db.tid++, grupo: db.gid++, cliente_id, profesional_id, rubro: pro.rubro, barrio_id: c.barrio_id, descripcion: 'Trabajo en la casa', fecha_deseada: dias(-diasAtras - 3).slice(0, 10), franja:'mañana', monto, monto_final: monto, origen:'app', disputa:false, mensaje:'', estado:'confirmado', pago: extra.pago || 'mano', comision: previos === 0 ? 0 : comisionDe(monto), comision_pagada: true, calificacion, resena: calificacion ? resenas[(db.tid + calificacion) % resenas.length] : '', created_at: dias(-diasAtras - 4), confirmado_at: dias(-diasAtras), ...extra};
     if (t.pago === 'app') t.comision_pagada = true;
     db.trabajos.push(t);
   };
@@ -534,7 +542,7 @@ function semilla(){
   db.trabajos.push({id: db.tid++, grupo: db.gid, cliente_id:'u-martin', profesional_id:'u-lucas', rubro:'electricista', barrio_id:4, descripcion:'Salta la térmica cuando prendo el horno y el aire a la vez.', fecha_deseada: dias(2).slice(0,10), franja:'tarde', monto:45000, mensaje:'Puedo ir el jueves a la tarde. Incluye revisión del tablero y cambio de térmica.', estado:'presupuestado', pago:null, comision:0, comision_pagada:false, calificacion:null, resena:'', created_at: dias(-1), confirmado_at:null});
   db.trabajos.push({id: db.tid++, grupo: db.gid++, cliente_id:'u-martin', profesional_id:'u-diego', rubro:'electricista', barrio_id:4, descripcion:'Salta la térmica cuando prendo el horno y el aire a la vez.', fecha_deseada: dias(2).slice(0,10), franja:'tarde', monto:null, mensaje:'', estado:'solicitado', pago:null, comision:0, comision_pagada:false, calificacion:null, resena:'', created_at: dias(-1), confirmado_at:null});
   db.trabajos.push({id: db.tid++, grupo: db.gid++, cliente_id:'u-sofi', profesional_id:'u-lucas', rubro:'electricista', barrio_id:2, descripcion:'Instalar 4 luces LED en el quincho.', fecha_deseada: dias(3).slice(0,10), franja:'mañana', monto:null, mensaje:'', estado:'solicitado', pago:null, comision:0, comision_pagada:false, calificacion:null, resena:'', created_at: dias(0), confirmado_at:null});
-  db.trabajos.push({id: db.tid++, grupo: db.gid++, cliente_id:'u-martin', profesional_id:'u-pablo', rubro:'piletero', barrio_id:4, descripcion:'Puesta a punto de la pileta para el verano.', fecha_deseada: dias(-1).slice(0,10), franja:'mañana', monto:70000, mensaje:'Incluye limpieza de fondo, filtro y productos.', estado:'terminado', pago:null, comision:0, comision_pagada:false, calificacion:null, resena:'', created_at: dias(-5), confirmado_at:null});
+  db.trabajos.push({id: db.tid++, grupo: db.gid++, cliente_id:'u-martin', profesional_id:'u-pablo', rubro:'piletero', barrio_id:4, descripcion:'Puesta a punto de la pileta para el verano.', fecha_deseada: dias(-1).slice(0,10), franja:'mañana', monto:70000, mensaje:'Incluye limpieza de fondo, filtro y productos.', estado:'terminado', monto_final:70000, pago:null, comision:0, comision_pagada:false, calificacion:null, resena:'', created_at: dias(-5), confirmado_at:null});
 
   // Market
   const P = (vendedor_id, tipo_item, titulo, precio, categoria, fotoId, descripcion, extra = {}) => {
@@ -589,6 +597,14 @@ function crearDemoApi(){
   const activosGratis = (uid, sin) => db.productos.filter(p => p.vendedor_id === uid && p.estado === 'activo' && new Date(p.vence_at) > new Date() && p.id !== sin).length;
   const conPartesT = t => ({...t, cliente: perfil(t.cliente_id), profesional: {...proPublico(db.profesionales.find(p => p.id === t.profesional_id)), whatsapp: perfil(t.profesional_id).whatsapp}});
   const trabajo = id => db.trabajos.find(t => t.id === id);
+  const comisionDemo = (pid, monto, excluir, pago) => {
+    const c = {...CONF_BASE, ...(db.config || {})};
+    const previos = db.trabajos.filter(x => x.profesional_id === pid && x.estado === 'confirmado' && x.id !== excluir).length;
+    let comision = c.primer_gratis && previos === 0 ? 0 : comisionDe(monto, c);
+    if (esPremium(perfil(pid))) comision = Math.round(comision / 2);
+    const pagada = pago === 'app' || comision === 0;
+    return {comision, comision_pagada: pagada};
+  };
   return {
     demo: true,
     reiniciar(){ try { localStorage.removeItem(CLAVE); } catch {} },
@@ -686,9 +702,12 @@ function crearDemoApi(){
     async contacto(uid){ return perfil(uid)?.whatsapp; },
     // ---- Bien Hecho ----
     async profesionales(){ return db.profesionales.filter(p => p.activo).map(proPublico); },
-    async statsProfesionales(){ return calcularStats(db.trabajos); },
+    async statsProfesionales(){ return calcularStats(db.trabajos, {...CONF_BASE, ...db.config}); },
+    async config(){ return {...CONF_BASE, ...db.config}; },
+    async guardarConfig(c){ db.config = {...db.config, ...c}; guardar(); },
+    async guardarPush(){}, async borrarPush(){},
     async resenasPro(pid){
-      return db.trabajos.filter(t => t.profesional_id === pid && t.calificacion).sort((a, b) => b.confirmado_at.localeCompare(a.confirmado_at)).slice(0, 4)
+      return db.trabajos.filter(t => t.profesional_id === pid && t.calificacion && publicado(t)).sort((a, b) => b.confirmado_at.localeCompare(a.confirmado_at)).slice(0, 4)
         .map(t => ({calificacion:t.calificacion, resena:t.resena, autor: nombreCorto(perfil(t.cliente_id)?.nombre), barrio_id: t.barrio_id}));
     },
     async miProfesional(){ const u = yo(); return u ? db.profesionales.find(p => p.id === u.id) || null : null; },
@@ -712,28 +731,37 @@ function crearDemoApi(){
     async presupuestar(id, monto, mensaje){ Object.assign(trabajo(id), {monto, mensaje, estado:'presupuestado'}); guardar(); },
     async estadoTrabajo(id, estado){
       const t = trabajo(id); t.estado = estado;
-      if (estado === 'aceptado') db.trabajos.filter(x => x.grupo === t.grupo && x.id !== t.id && ['solicitado','presupuestado'].includes(x.estado)).forEach(x => x.estado = 'descartado');
+      if (['aceptado','terminado'].includes(estado)) db.trabajos.filter(x => x.grupo === t.grupo && x.id !== t.id && ['solicitado','presupuestado'].includes(x.estado)).forEach(x => x.estado = 'descartado');
       guardar();
     },
-    async confirmarTrabajo(id, pago){
+    async terminarTrabajo(id, monto_final){ const t = trabajo(id); await this.estadoTrabajo(id, 'terminado'); t.monto_final = monto_final; guardar(); },
+    async confirmarTrabajo(id, d){
       const t = trabajo(id);
-      const previos = db.trabajos.filter(x => x.profesional_id === t.profesional_id && x.estado === 'confirmado').length;
-      let comision = previos === 0 ? 0 : comisionDe(t.monto);
-      if (esPremium(perfil(t.profesional_id))) comision = Math.round(comision / 2);
-      Object.assign(t, {estado:'confirmado', pago, confirmado_at:new Date().toISOString(), comision, comision_pagada: pago === 'app' || comision === 0});
+      Object.assign(t, {estado:'confirmado', pago: d.pago, monto_final: d.monto_final, calificacion: d.calificacion, resena: d.resena || '', confirmado_at:new Date().toISOString()}, comisionDemo(t.profesional_id, d.monto_final, t.id, d.pago));
+      db.trabajos.filter(x => x.grupo === t.grupo && x.id !== t.id && ['solicitado','presupuestado'].includes(x.estado)).forEach(x => x.estado = 'descartado');
       guardar(); return t;
     },
+    async registrarTrabajo(pid, d){
+      const u = necesita(); const pro = db.profesionales.find(p => p.id === pid);
+      if (pid === u.id) throw new Error('No podés calificarte a vos mismo');
+      if (db.trabajos.some(t => t.cliente_id === u.id && t.profesional_id === pid && t.origen === 'registro' && Date.now() - new Date(t.created_at) < 7 * 864e5)) throw new Error('Ya registraste un trabajo con este profesional esta semana');
+      const ahora = new Date().toISOString();
+      db.trabajos.unshift({id: db.tid++, grupo: db.gid++, cliente_id: u.id, profesional_id: pid, rubro: pro.rubro, barrio_id: u.barrio_id, descripcion: d.descripcion || 'Trabajo registrado por el vecino', fecha_deseada: ahora.slice(0, 10), franja:'cualquiera', monto: d.monto_final, monto_final: d.monto_final, mensaje:'', estado:'confirmado', pago: d.pago, calificacion: d.calificacion, resena: d.resena || '', origen:'registro', disputa:false, created_at: ahora, confirmado_at: ahora, ...comisionDemo(pid, d.monto_final, null, d.pago)});
+      guardar();
+    },
+    async disputar(id, motivo){ Object.assign(trabajo(id), {disputa:true, disputa_motivo: motivo}); guardar(); },
+    async resolverDisputa(id, anular){ const t = trabajo(id); if (anular) Object.assign(t, {estado:'anulado', comision:0}); else t.disputa = false; guardar(); },
     async calificarTrabajo(id, n, txt){ Object.assign(trabajo(id), {calificacion:n, resena:txt}); guardar(); },
     async fichaGuardia(id){
       const t = trabajo(id); const p = db.profesionales.find(x => x.id === t.profesional_id);
       return {nombre: perfil(p.id).nombre, dni: p.dni, patente: p.patente, vehiculo: p.vehiculo, rubro: p.rubro, titulo: p.titulo};
     },
-    async pagarMisComisiones(){ const u = necesita(); db.trabajos.forEach(t => { if (t.profesional_id === u.id && t.estado === 'confirmado') t.comision_pagada = true; }); guardar(); },
+    async pagarMisComisiones(){ const u = necesita(); db.trabajos.forEach(t => { if (t.profesional_id === u.id && t.estado === 'confirmado' && !t.disputa) t.comision_pagada = true; }); guardar(); },
     // ---- Admin ----
     async perfiles(){ return db.profiles; },
     async todosProfesionales(){ return db.profesionales.map(p => ({...p, nombre: perfil(p.id).nombre, whatsapp: perfil(p.id).whatsapp})); },
     async verificarPro(id, v){ db.profesionales.find(p => p.id === id).verificado = v; guardar(); },
-    async comisionesPagadas(pid){ db.trabajos.forEach(t => { if (t.profesional_id === pid && t.estado === 'confirmado') t.comision_pagada = true; }); guardar(); },
+    async comisionesPagadas(pid){ db.trabajos.forEach(t => { if (t.profesional_id === pid && t.estado === 'confirmado' && !t.disputa) t.comision_pagada = true; }); guardar(); },
   };
 }
 
@@ -847,7 +875,11 @@ async function crearSupabaseApi(){
     async activarPremium(uidp, dias){ return ok(await sb.rpc('cm_activar_premium', { uid: uidp, dias })); },
     async descartarSolicitud(sid){ ok(await sb.rpc('cm_descartar_solicitud', { sid })); },
     async subirFotosPro(archivos){ return archivos.length ? await subirFotos(archivos) : []; },
-    async statsProfesionales(){ const r = ok(await sb.rpc('cm_stats_profesionales')) || []; return Object.fromEntries(r.map(x => [x.profesional_id, {trabajos: x.trabajos, promedio: Number(x.promedio || 0), cantidad: x.calificaciones, barrios: x.barrios || {}, deuda: Number(x.deuda || 0), pausado: x.pausado}])); },
+    async statsProfesionales(){ const r = ok(await sb.rpc('cm_stats_profesionales')) || []; return Object.fromEntries(r.map(x => [x.profesional_id, {trabajos: x.trabajos, promedio: Number(x.promedio || 0), cantidad: x.calificaciones, barrios: x.barrios || {}, deuda: Number(x.deuda || 0), pausado: x.pausado, pedidos: x.pedidos || 0, esperando: x.esperando || 0}])); },
+    async config(){ return ok(await T('config').select('comision_pct,primer_gratis,dias_gracia,dias_confirmacion').eq('id', 1).maybeSingle()) || {}; },
+    async guardarConfig(c){ ok(await T('config').update(c).eq('id', 1)); },
+    async guardarPush(sub){ ok(await sb.rpc('cm_guardar_push', { sub })); },
+    async borrarPush(ep){ await sb.rpc('cm_borrar_push', { ep }); },
     async resenasPro(pid){ return ok(await sb.rpc('cm_resenas_profesional', { pid })) || []; },
     async miProfesional(){ const id = await uid(); if (!id) return null; const r = ok(await T('profesionales').select(PRO_COLS).eq('id', id).maybeSingle()); if (!r) return null; const priv = ok(await sb.rpc('cm_mi_ficha_profesional')) || []; return {...r, ...(priv[0] || {})}; },
     async guardarProfesional(d){ const id = await uid(); ok(await T('profesionales').upsert({ ...d, id })); },
@@ -857,14 +889,18 @@ async function crearSupabaseApi(){
     async todosTrabajos(){ return (ok(await T('trabajos').select(SEL_TRAB).order('created_at', {ascending:false}).limit(2000)) || []).map(aplanarT); },
     async presupuestar(id, monto, mensaje){ ok(await T('trabajos').update({ monto, mensaje, estado: 'presupuestado' }).eq('id', id)); },
     async estadoTrabajo(id, estado){ ok(await T('trabajos').update({ estado }).eq('id', id)); },
-    async confirmarTrabajo(id, pago){ return ok(await T('trabajos').update({ estado: 'confirmado', pago }).eq('id', id).select().single()); },
+    async terminarTrabajo(id, monto_final){ ok(await T('trabajos').update({ estado: 'terminado', monto_final }).eq('id', id)); },
+    async confirmarTrabajo(id, d){ return ok(await T('trabajos').update({ estado: 'confirmado', pago: d.pago, monto_final: d.monto_final, calificacion: d.calificacion, resena: d.resena || '' }).eq('id', id).select().single()); },
+    async registrarTrabajo(pid, d){ ok(await sb.rpc('cm_registrar_trabajo', { pid, descripcion: d.descripcion || '', monto: d.monto_final, pago: d.pago, calificacion: d.calificacion, resena: d.resena || '' })); },
+    async disputar(id, motivo){ ok(await T('trabajos').update({ disputa: true, disputa_motivo: motivo }).eq('id', id)); },
+    async resolverDisputa(id, anular){ ok(await T('trabajos').update(anular ? { estado: 'anulado', comision: 0 } : { disputa: false }).eq('id', id)); },
     async calificarTrabajo(id, n, txt){ ok(await T('trabajos').update({ calificacion: n, resena: txt }).eq('id', id)); },
     async fichaGuardia(id){ const r = ok(await sb.rpc('cm_ficha_guardia', { tid: id })) || []; if (!r[0]) throw new Error('La ficha está disponible cuando aceptás el presupuesto'); return r[0]; },
-    async pagarMisComisiones(){ throw new Error(`Transferí el total al alias ${CONFIG.ALIAS_COBRO} y avisá al administrador; lo marca como pagado en el día.`); },
+
     async perfiles(){ return ok(await T('profiles').select('*').order('created_at', {ascending:false})); },
     async todosProfesionales(){ return (ok(await T('profesionales').select(`${PRO_COLS}, perfil:cm_profiles!cm_profesionales_id_fkey(nombre,whatsapp)`)) || []).map(p => ({...p, nombre: p.perfil?.nombre, whatsapp: p.perfil?.whatsapp})); },
     async verificarPro(id, v){ ok(await T('profesionales').update({ verificado: v }).eq('id', id)); },
-    async comisionesPagadas(pid){ ok(await T('trabajos').update({ comision_pagada: true }).eq('profesional_id', pid).eq('estado', 'confirmado').eq('comision_pagada', false)); },
+    async comisionesPagadas(pid){ ok(await T('trabajos').update({ comision_pagada: true }).eq('profesional_id', pid).eq('estado', 'confirmado').eq('comision_pagada', false).eq('disputa', false)); },
     onAuth(cb){ sb.auth.onAuthStateChange((_e, s) => cb(s)); },
   };
 }
@@ -881,11 +917,12 @@ const logoSVG = (s = 32, c = '#fff', a = '#F4B740') => `<svg width="${s}" height
 const bhSVG = (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#173A2A"/><path d="m5.5 10.4 3 3 6-6.4" fill="none" stroke="#F4B740" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const barrioNombre = id => S.barrios.find(b => b.id === Number(id))?.nombre || '';
 const zonas = () => [...new Set(S.barrios.map(b => b.zona))];
-const stat = pid => S.stats[pid] || {trabajos:0, promedio:0, cantidad:0, barrios:{}, deuda:0, pausado:false};
+const stat = pid => S.stats[pid] || {trabajos:0, promedio:0, cantidad:0, barrios:{}, deuda:0, pausado:false, pedidos:0, esperando:0};
 const miBarrio = () => S.perfil?.barrio_id || Number(S.bh.barrio) || null;
 const casasEnBarrio = (pid, bid) => bid ? (stat(pid).barrios[bid] || 0) : 0;
 
 async function recargarDatos(){
+  S.config = await S.api.config().catch(() => ({}));
   [S.productos, S.pros, S.stats, S.ratings] = await Promise.all([S.api.productos(), S.api.profesionales(), S.api.statsProfesionales(), S.api.ratingsMarket()]);
   S.miPro = S.perfil ? await S.api.miProfesional() : null;
 }
@@ -954,8 +991,10 @@ function tarjeta(p){
   </button>`;
 }
 function prosOrdenados(lista, bid){
+  // Baja en el ranking quien recibe muchos pedidos pero casi no registra trabajos (posible arreglo por fuera)
+  const flojo = p => { const s = stat(p.id); return s.pedidos >= 5 && s.trabajos / s.pedidos < 0.2 ? 1 : 0; };
   return lista.filter(p => !stat(p.id).pausado).sort((a, b) =>
-    (esPremium(b) - esPremium(a)) || (casasEnBarrio(b.id, bid) - casasEnBarrio(a.id, bid)) || (stat(b.id).trabajos - stat(a.id).trabajos) || (stat(b.id).promedio - stat(a.id).promedio));
+    (esPremium(b) - esPremium(a)) || (flojo(a) - flojo(b)) || (casasEnBarrio(b.id, bid) - casasEnBarrio(a.id, bid)) || (stat(b.id).trabajos - stat(a.id).trabajos) || (stat(b.id).promedio - stat(a.id).promedio));
 }
 function bannerBienHecho(){
   const bid = miBarrio();
@@ -1066,7 +1105,7 @@ function renderBienHecho(){
         <div class="paso"><span class="n">1</span><div><b>Pedí presupuestos</b><p>Contá qué necesitás y recibí hasta 3 presupuestos.</p></div></div>
         <div class="paso"><span class="n">2</span><div><b>Compará y elegí</b><p>Precio, opiniones y trabajos hechos en tu barrio.</p></div></div>
         <div class="paso"><span class="n">3</span><div><b>Ficha para la guardia</b><p>Nombre, DNI y patente listos para autorizar el ingreso.</p></div></div>
-        <div class="paso"><span class="n">4</span><div><b>Confirmá y calificá</b><p>Cuando termina, confirmás el trabajo y lo calificás.</p></div></div>
+        <div class="paso"><span class="n">4</span><div><b>Confirmá y calificá</b><p>Cuando termina, confirmás el trabajo y lo calificás. Así tus vecinos saben a quién llamar.</p></div></div>
       </div>
     </div></section>
     <section class="emp"><div class="wrap g">
@@ -1076,8 +1115,9 @@ function renderBienHecho(){
         <ul><li>Tu perfil con opiniones y trabajos verificados</li><li>Presupuestos y agenda desde el celular</li><li>Cada trabajo confirmado te trae el próximo</li><li><b>Premium:</b> mitad de comisión, primero en tu rubro y en la portada (${CONFIG.PREMIUM_PRECIO}/mes)</li></ul>
         <button class="btn" data-a="sumarme-pro">Sumarme como profesional</button>
       </div>
-      <div class="pcard"><b>1.er trabajo gratis</b><span>Después, una comisión fija por trabajo confirmado:</span>
-        <table class="tramos">${CONFIG.TRAMOS.map((t, i) => `<tr><td>${i === 0 ? `Hasta ${pesos(t.hasta)}` : t.hasta === Infinity ? `Más de ${pesos(CONFIG.TRAMOS[i-1].hasta)}` : `${pesos(CONFIG.TRAMOS[i-1].hasta)} a ${pesos(t.hasta)}`}</td><td style="color:#fff">${pesos(t.fee)}</td></tr>`).join('')}</table>
+      <div class="pcard"><b>${cfg().primer_gratis ? '1.er trabajo gratis' : `${pct()}% por trabajo`}</b><span>${cfg().primer_gratis ? `Después, el ${pct()}% de cada trabajo confirmado por el cliente.` : 'Solo pagás cuando el cliente confirma el trabajo.'}</span>
+        <table class="tramos"><tr><td>Pedir presupuestos y cotizar</td><td style="color:#fff">Gratis</td></tr><tr><td>Trabajo confirmado</td><td style="color:#fff">${pct()}%</td></tr><tr><td>Con Premium</td><td style="color:#fff">${Number(cfg().comision_pct / 2).toLocaleString('es-AR')}%</td></tr></table>
+        <span style="margin-top:8px">Al pagar la comisión, la calificación de tu cliente se publica en tu perfil y sumás posiciones en tu rubro.</span>
       </div>
     </div></section>`;
 }
@@ -1103,6 +1143,7 @@ async function verPro(id){
       <p class="meta">Trabaja en: ${(p.zonas || []).map(barrioNombre).filter(Boolean).join(', ')} · Desde ${pesos(p.precio_desde)}</p>
       <div class="resenas" id="resenas"></div>
       ${propio ? '<p class="nota">Este es tu perfil.</p>' : `
+      <div class="plan-box" style="margin:6px 0 14px"><div><b>¿Ya trabajó en tu casa?</b><span>Registrá el trabajo y calificalo: ayudás a tus vecinos a elegir.</span></div><button class="btn sm sec" data-a="registrar-t" data-id="${p.id}">Registrar y calificar</button></div>
       <h3 style="font-size:20px;margin-top:8px">Pedir presupuesto</h3>
       <form class="form" data-f="solicitud" data-id="${p.id}">
         <label>¿Qué necesitás?<textarea name="descripcion" rows="3" required maxlength="500" placeholder="Ej: se corta la luz cuando prendo el aire y el horno a la vez"></textarea></label>
@@ -1416,7 +1457,7 @@ function abrirSumarmePro(){
   abrirModal(`<div class="cuerpo">
     <span class="bh-logo">${bhSVG()} Bien Hecho</span>
     <h3>${S.miPro ? 'Mi perfil profesional' : 'Sumate como profesional'}</h3>
-    <p class="sub">Sumarte es gratis. El primer trabajo confirmado no paga comisión; después pagás un monto fijo por trabajo.</p>
+    <p class="sub">Sumarte es gratis. ${cfg().primer_gratis ? 'El primer trabajo confirmado no paga comisión; después' : 'Solo'} pagás el ${pct()}% de cada trabajo confirmado, y con eso se publica la calificación de tu cliente.</p>
     <div id="msg-pub"></div>
     <form class="form" data-f="profesional">
       <label>Rubro<select name="rubro" required>${RUBROS.map(r => `<option value="${r.id}" ${p.rubro===r.id?'selected':''}>${r.icon} ${r.label}</option>`).join('')}</select></label>
@@ -1506,16 +1547,71 @@ function abrirCalificar(id, tipo, nombre, titulo){
     </form></div>`);
 }
 
+const estrellasIn = () => `<div class="estrellas-in">${[1,2,3,4,5].map(n => `<button type="button" class="on" data-a="estrella" data-n="${n}" aria-label="${n} estrellas">★</button>`).join('')}</div><input type="hidden" name="n" value="5">`;
+function formTrabajo(f, id, monto, boton, extra = ''){
+  return `<form class="form" data-f="${f}" data-id="${id}">
+      ${extra}
+      <label>¿Cuánto le pagaste por el trabajo?<input type="number" name="monto" min="1" required value="${monto || ''}" inputmode="numeric"></label>
+      ${S.api.demo ? `<label>¿Cómo le pagaste?<select name="pago"><option value="mano">En mano o por transferencia</option><option value="app">Con Mercado Pago, por la app</option></select></label>` : '<input type="hidden" name="pago" value="mano">'}
+      <label>¿Cómo fue el trabajo?</label>${estrellasIn()}
+      <label>Contales a tus vecinos <span class="ayuda">Opcional</span><textarea name="txt" rows="3" maxlength="300" placeholder="Ej: puntual, prolijo y resolvió rápido"></textarea></label>
+      <button class="btn verde full">${boton}</button>
+    </form>`;
+}
 function abrirConfirmar(t){
-  abrirModal(`<div class="cuerpo"><h3>Confirmá el trabajo</h3>
-    <p class="sub">${esc(rubro(t.rubro).label)} · ${esc(t.profesional?.nombre)} · ${pesos(t.monto)}</p>
-    <p>¿Cómo le pagaste o le vas a pagar?</p>
-    <div class="lista">
-      <button class="btn mp full" data-a="confirmar-pago" data-id="${t.id}" data-p="app">Pagar ${pesos(t.monto)} con Mercado Pago</button>
-      <button class="btn ghost full" data-a="confirmar-pago" data-id="${t.id}" data-p="mano">Ya le pagué en mano o por transferencia</button>
-    </div>
-    <p class="nota" style="margin-top:12px">Confirmar el trabajo suma la reseña al perfil de ${esc(nombreCorto(t.profesional?.nombre))} y te habilita a calificarlo.</p>
+  abrirModal(`<div class="cuerpo"><h3>¿Cómo te fue con ${esc(nombreCorto(t.profesional?.nombre))}?</h3>
+    <p class="sub">${esc(rubro(t.rubro).label)} · “${esc(t.descripcion)}”</p>
+    ${formTrabajo('confirmar-t', t.id, montoT(t), 'Confirmar y calificar')}
+    <p class="nota" style="margin-top:12px">Tu calificación ayuda a que en el barrio se recomiende a los mejores. ¿Al final no lo contrataste? <a href="#" data-a="no-contratado" data-id="${t.id}">Avisanos acá</a>.</p>
   </div>`);
+}
+function abrirRegistrar(p){
+  abrirModal(`<div class="cuerpo"><h3>Registrar un trabajo de ${esc(nombreCorto(p.nombre))}</h3>
+    <p class="sub">Si ya trabajó en tu casa, contanos cómo te fue. ${esc(nombreCorto(p.nombre))} recibe un aviso y tu calificación se suma a su perfil.</p>
+    ${formTrabajo('registrar-t', p.id, '', 'Registrar y calificar', `<label>¿Qué hizo?<input name="descripcion" maxlength="200" placeholder="Ej: cambió el termotanque"></label>`)}
+  </div>`);
+}
+function abrirTerminar(t){
+  abrirModal(`<div class="cuerpo"><h3>Trabajo terminado</h3>
+    <p class="sub">${esc(t.cliente?.nombre)} · “${esc(t.descripcion)}”</p>
+    <form class="form" data-f="terminar" data-id="${t.id}">
+      <label>¿Cuánto cobraste en total?<input type="number" name="monto" min="1" required value="${t.monto || ''}" inputmode="numeric"></label>
+      <button class="btn verde full">Avisar al cliente</button>
+      <p class="nota">Le pedimos a ${esc(nombreCorto(t.cliente?.nombre))} que confirme el trabajo y te califique. Comisión: ${pct()}% del monto${cfg().primer_gratis ? ' (tu primer trabajo es gratis)' : ''}.</p>
+    </form></div>`);
+}
+function abrirPagoComisiones(total, cant){
+  const link = waLink(CONFIG.WHATSAPP_ADMIN, `¡Hola! Soy ${S.perfil.nombre}, de Bien Hecho. Te transferí ${pesos(total)} de comisiones al alias ${CONFIG.ALIAS_COBRO}.`);
+  abrirModal(`<div class="cuerpo"><h3>Publicá tus calificaciones</h3>
+    <p>Tenés <b>${cant} ${cant === 1 ? 'trabajo' : 'trabajos'}</b> con comisión pendiente por <b>${pesos(total)}</b>. Transferí al alias:</p>
+    <div class="total-box"><b>${esc(CONFIG.ALIAS_COBRO)}</b><button class="btn sm sec" data-a="copiar" data-txt="${esc(CONFIG.ALIAS_COBRO)}">Copiar</button></div>
+    <p>En cuanto se acredita, las calificaciones se publican en tu perfil y te avisamos por notificación.</p>
+    ${link ? `<a class="btn verde full" href="${link}" target="_blank" rel="noopener">Avisar que ya transferí</a>` : ''}
+  </div>`);
+}
+
+// ---------- Notificaciones push ----------
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const esIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function b64aU8(b){ const p = '='.repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); }
+async function activarPush(){
+  if (!pushOk()){
+    if (esIOS() && !instalada()) throw new Error('En iPhone, primero instalá la app: tocá Compartir y "Agregar a inicio". Después abrila desde el ícono y activá los avisos.');
+    throw new Error('Este navegador no permite notificaciones');
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('No diste permiso. Podés habilitarlo en los ajustes del navegador.');
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aU8(CONFIG.VAPID_PUBLICA) });
+  await S.api.guardarPush(sub.toJSON());
+  try { localStorage.setItem('cm-push', '1'); } catch {}
+}
+function bannerPush(){
+  if (S.api.demo) return '';
+  const activo = pushOk() && Notification.permission === 'granted' && localStorage.getItem('cm-push') === '1';
+  if (activo) return '';
+  return `<div class="plan-box" style="margin-bottom:14px"><div><b>🔔 Activá los avisos en tu celular</b><span>Te avisamos al instante cuando te piden un presupuesto, te responden o te compran.${esIOS() && !instalada() ? ' En iPhone primero instalá la app: Compartir → "Agregar a inicio".' : ''}</span></div><button class="btn sm" data-a="push">Activar avisos</button></div>`;
 }
 
 // ---------- Mi cuenta ----------
@@ -1535,11 +1631,15 @@ async function renderPanel(){
       const [tc, ventas, compras] = await Promise.all([S.api.trabajosCliente(), S.api.pedidosVendedor(), S.api.pedidosComprador()]);
       const tp = esPro ? await S.api.trabajosProfesional() : [];
       const activos = tc.filter(t => ['presupuestado','terminado'].includes(t.estado));
-      c.innerHTML = `<div class="kpis">
+      S.cache.trabajosC = tc;
+      const preguntar = tc.filter(t => ['aceptado','terminado'].includes(t.estado));
+      c.innerHTML = `${bannerPush()}
+      ${preguntar.length ? `<h3 style="margin:4px 0 10px">¿Cómo te fue?</h3><div class="lista" style="margin-bottom:16px">${preguntar.map(t => `<div class="item"><div class="avatar">${inicial(t.profesional?.nombre)}</div><div class="txt"><b>¿Contrataste a ${esc(nombreCorto(t.profesional?.nombre))}?</b><span class="meta">${esc(rubro(t.rubro).label)} · “${esc(t.descripcion)}”</span></div><div class="acc"><button class="btn verde sm" data-a="confirmar" data-id="${t.id}">Sí, calificar</button><button class="btn ghost sm" data-a="no-contratado" data-id="${t.id}">No lo contraté</button></div></div>`).join('')}</div>` : ''}
+      <div class="kpis">
         ${esPro ? `<div class="kpi"><div class="v">${tp.filter(t => t.estado === 'solicitado').length}</div><div class="l">pedidos de presupuesto nuevos</div></div>` : ''}
         <div class="kpi"><div class="v">${activos.length}</div><div class="l">pedidos a profesionales que esperan tu respuesta</div></div>
         <div class="kpi"><div class="v">${ventas.filter(o => o.estado === 'pendiente').length}</div><div class="l">reservas del Market por confirmar</div></div>
-        <div class="kpi"><div class="v">${compras.filter(o => o.estado === 'entregado' && !o.calificacion).length + tc.filter(t => t.estado === 'confirmado' && !t.calificacion).length}</div><div class="l">calificaciones pendientes</div></div>
+        <div class="kpi"><div class="v">${compras.filter(o => o.estado === 'entregado' && !o.calificacion).length + preguntar.length}</div><div class="l">calificaciones pendientes</div></div>
       </div>
       ${yoPremium() ? '' : `<div class="banner-prem"><div>${selloPremium()}<h3>Hacete Premium por ${CONFIG.PREMIUM_PRECIO} al mes</h3><p>Publicaciones ilimitadas y sin vencimiento, destacadas arriba de todo y estadísticas. Si sos profesional, pagás la mitad de comisión y aparecés primero.</p></div><button class="btn" data-a="premium">Ver beneficios</button></div>`}
       ${esPro ? '' : `<div class="banner-bh"><div><span class="bh-logo">${bhSVG()} Bien Hecho</span><h3>¿Trabajás de electricista, plomero o jardinero?</h3><p>Sumate gratis y recibí pedidos de presupuesto de los barrios donde trabajás.</p></div><button class="btn" data-a="sumarme-pro">Sumarme como profesional</button></div>`}`;
@@ -1548,29 +1648,34 @@ async function renderPanel(){
       const tp = await S.api.trabajosProfesional();
       S.cache.trabajosP = tp;
       const s = stat(S.perfil.id);
-      const pend = tp.filter(t => t.estado === 'confirmado' && !t.comision_pagada && t.comision > 0);
+      const pend = tp.filter(t => t.estado === 'confirmado' && !t.comision_pagada && t.comision > 0 && !t.disputa);
+      const esperan = pend.filter(t => t.calificacion);
+      const promEsp = esperan.length ? esperan.reduce((a, t) => a + t.calificacion, 0) / esperan.length : 0;
       const deuda = pend.reduce((a, t) => a + Number(t.comision), 0);
       const mes = new Date(); mes.setDate(1); mes.setHours(0,0,0,0);
-      const facturado = tp.filter(t => t.estado === 'confirmado' && new Date(t.confirmado_at) >= mes).reduce((a, t) => a + Number(t.monto), 0);
-      const nuevos = tp.filter(t => t.estado === 'solicitado'), enCurso = tp.filter(t => ['presupuestado','aceptado','terminado'].includes(t.estado)), hechos = tp.filter(t => ['confirmado'].includes(t.estado));
+      const facturado = tp.filter(t => t.estado === 'confirmado' && new Date(t.confirmado_at) >= mes).reduce((a, t) => a + montoT(t), 0);
+      const nuevos = tp.filter(t => t.estado === 'solicitado'), enCurso = tp.filter(t => ['presupuestado','aceptado','terminado'].includes(t.estado)), hechos = tp.filter(t => ['confirmado','anulado'].includes(t.estado));
       c.innerHTML = `
         ${yoPremium() ? `<div class="plan-box prem"><div>${selloPremium('Profesional destacado')} <b>Tu perfil tuvo ${S.miPro?.vistas || 0} visitas</b><span>Aparecés primero en ${esc(rubro(S.miPro?.rubro).label)} y pagás la mitad de comisión por cada trabajo.</span></div></div>` : `<div class="plan-box"><div><b>Pagá la mitad de comisión y aparecé primero</b><span>Con Premium (${CONFIG.PREMIUM_PRECIO}/mes) quedás arriba en tu rubro, en la portada del Market, sumás ${CONFIG.FOTOS_PRO_PREMIUM} fotos de tus trabajos y ves cuántos vecinos miran tu perfil.</span></div><button class="btn sm" data-a="premium">Ver Premium</button></div>`}
-        ${s.pausado ? `<div class="error" style="margin-bottom:12px">Tu perfil está pausado porque tenés comisiones con más de ${CONFIG.DIAS_GRACIA} días sin pagar. Pagalas para volver a aparecer en las búsquedas.</div>` : ''}
+        ${s.pausado ? `<div class="error" style="margin-bottom:12px">Tu perfil está pausado porque tenés comisiones con más de ${cfg().dias_gracia} días sin pagar. Pagalas para volver a aparecer en las búsquedas.</div>` : ''}
         <div class="kpis">
           <div class="kpi"><div class="v">${s.cantidad ? s.promedio.toFixed(1) + ' ★' : '-'}</div><div class="l">${s.cantidad} opiniones</div></div>
           <div class="kpi"><div class="v">${s.trabajos}</div><div class="l">trabajos confirmados</div></div>
           <div class="kpi"><div class="v">${pesos(facturado)}</div><div class="l">facturado este mes</div></div>
           <div class="kpi"><div class="v">${pesos(deuda)}</div><div class="l">comisiones a pagar</div></div>
         </div>
-        ${deuda > 0 ? `<div class="aviso" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Tenés ${pend.length} ${pend.length === 1 ? 'comisión' : 'comisiones'} por ${pesos(deuda)}. Tenés ${CONFIG.DIAS_GRACIA} días desde cada trabajo para pagarla.</span><button class="btn mp sm" data-a="pagar-comisiones" data-total="${deuda}">Pagar ${pesos(deuda)}</button></div>` : ''}
+        ${bannerPush()}
+        ${deuda > 0 ? `<div class="aviso" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">${esperan.length ? `<b>⭐ Tenés ${esperan.length} ${esperan.length === 1 ? 'calificación esperando' : 'calificaciones esperando'} (${promEsp.toFixed(1)} ★ de promedio).</b> ` : ''}Pagá ${pesos(deuda)} de comisión y ${esperan.length ? 'se publican en tu perfil: más opiniones, más trabajos.' : 'tu perfil queda al día.'} Tenés ${cfg().dias_gracia} días desde cada trabajo.</span><button class="btn mp sm" data-a="pagar-comisiones" data-total="${deuda}" data-n="${pend.length}">Pagar ${pesos(deuda)}</button></div>` : ''}
         <h3>Pedidos de presupuesto nuevos (${nuevos.length})</h3>
         <div class="lista">${nuevos.length ? nuevos.map(t => `<div class="item" style="flex-direction:column;align-items:stretch">
           <div><b>${esc(t.cliente?.nombre)}</b> · <span class="meta">${esc(barrioNombre(t.barrio_id))}, lote ${esc(t.cliente?.lote || '')} · ${fechaLarga(t.fecha_deseada)} (${esc(t.franja)})</span></div>
           <div>“${esc(t.descripcion)}”</div>
+          ${waLink(t.cliente?.whatsapp, '') ? `<div><a class="btn sec sm" href="${waLink(t.cliente?.whatsapp, `¡Hola ${nombreCorto(t.cliente?.nombre)}! Soy ${S.perfil.nombre}, de Bien Hecho. Vi tu pedido: “${t.descripcion}”. ¿Cuándo puedo pasar a verlo para presupuestarte?`)}" target="_blank" rel="noopener">WhatsApp para coordinar la visita</a></div>` : ''}
           <form class="form" data-f="presupuesto" data-id="${t.id}" style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:8px">
             <label style="flex:1 1 120px">Precio ($)<input type="number" name="monto" min="1" required></label>
             <label style="flex:3 1 220px">Mensaje<input name="mensaje" maxlength="300" placeholder="Qué incluye, cuándo podés ir"></label>
             <button class="btn verde sm" style="min-height:44px">Enviar presupuesto</button>
+            <button type="button" class="btn sec sm" style="min-height:44px" data-a="terminar" data-id="${t.id}">Ya lo hice</button>
             <button type="button" class="btn ghost sm" style="min-height:44px" data-a="estado-t" data-id="${t.id}" data-e="rechazado">No puedo</button>
           </form></div>`).join('') : '<p class="nota">No tenés pedidos nuevos.</p>'}</div>
         <h3 style="margin-top:22px">En curso (${enCurso.length})</h3>
@@ -1629,14 +1734,15 @@ async function renderPanel(){
         <label>En el Market soy<select name="tipo"><option value="vecino" ${S.perfil.tipo==='vecino'?'selected':''}>Vecino</option><option value="emprendedor" ${S.perfil.tipo==='emprendedor'?'selected':''}>Emprendedor</option></select></label>
         <button class="btn verde">Guardar</button>
         ${esPro ? '' : '<button type="button" class="btn sec" data-a="sumarme-pro">Sumarme a Bien Hecho como profesional</button>'}
+        ${S.api.demo ? '' : '<button type="button" class="btn sec" data-a="push">🔔 Activar avisos en este celular</button>'}
         ${!S.api.demo && huellaOk() ? '<button type="button" class="btn sec" data-a="huella-activar">👆 Activar ingreso con huella en este celular</button>' : ''}
         <button type="button" class="btn ghost" data-a="salir">Cerrar sesión</button>
       </form>`;
   } catch(e){ c.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
-const ETQ = {solicitado:'Esperando presupuesto', presupuestado:'Presupuesto recibido', aceptado:'Aceptado', terminado:'Terminado', confirmado:'Confirmado', rechazado:'No disponible', descartado:'Descartado', cancelado:'Cancelado'};
-const CLS = {solicitado:'pendiente', presupuestado:'confirmado', aceptado:'confirmado', terminado:'pendiente', confirmado:'entregado', rechazado:'cancelado', descartado:'cancelado', cancelado:'cancelado'};
+const ETQ = {solicitado:'Esperando presupuesto', presupuestado:'Presupuesto recibido', aceptado:'Aceptado', terminado:'Terminado', confirmado:'Confirmado', rechazado:'No disponible', descartado:'Descartado', cancelado:'Cancelado', no_contratado:'No contratado', anulado:'Anulado'};
+const CLS = {solicitado:'pendiente', presupuestado:'confirmado', aceptado:'confirmado', terminado:'pendiente', confirmado:'entregado', rechazado:'cancelado', descartado:'cancelado', cancelado:'cancelado', no_contratado:'cancelado', anulado:'cancelado'};
 function grupoCliente(ts){
   const base = ts[0];
   const aceptado = ts.find(t => ['aceptado','terminado','confirmado'].includes(t.estado));
@@ -1645,36 +1751,36 @@ function grupoCliente(ts){
   let cuerpo = '';
   if (aceptado){
     const t = aceptado, link = waLink(t.profesional?.whatsapp, `¡Hola ${nombreCorto(t.profesional?.nombre)}! Te escribo por el trabajo que coordinamos en ${NOMBRE}: ${t.descripcion}`);
-    cuerpo = `<div class="oferta mejor"><div style="flex:1"><b>${esc(t.profesional?.nombre)}</b> · <span class="m">${pesos(t.monto)}</span><div class="meta">${esc(t.mensaje || '')}</div>
+    cuerpo = `<div class="oferta mejor"><div style="flex:1"><b>${esc(t.profesional?.nombre)}</b> · <span class="m">${pesos(montoT(t))}</span><div class="meta">${esc(t.mensaje || '')}</div>
       <div style="margin-top:4px"><span class="estado ${CLS[t.estado]}">${ETQ[t.estado]}</span>${t.pago ? ` <span class="estado pagado">${t.pago === 'app' ? 'Pagado por la app' : 'Pagado en mano'}</span>` : ''}${t.calificacion ? ` <span class="stars">${estrellas(t.calificacion)}</span>` : ''}</div></div>
       <div class="acc">
         ${t.estado !== 'confirmado' ? `<button class="btn sec sm" data-a="ficha" data-id="${t.id}">Ficha para la guardia</button>` : ''}
         ${link && t.estado !== 'confirmado' ? `<a class="btn ghost sm" href="${link}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-        ${t.estado === 'terminado' ? `<button class="btn verde sm" data-a="confirmar" data-id="${t.id}">Confirmar trabajo</button>` : ''}
-        ${t.estado === 'aceptado' ? `<button class="btn verde sm" data-a="confirmar" data-id="${t.id}">Ya lo terminó</button>` : ''}
-        ${t.estado === 'confirmado' && !t.calificacion ? `<button class="btn sm" data-a="calificar-t" data-id="${t.id}">Calificar</button>` : ''}
+        ${['aceptado','terminado'].includes(t.estado) ? `<button class="btn verde sm" data-a="confirmar" data-id="${t.id}">${t.estado === 'terminado' ? 'Confirmar y calificar' : 'Ya lo terminó'}</button><button class="btn ghost sm" data-a="no-contratado" data-id="${t.id}">No lo contraté</button>` : ''}
       </div></div>`;
   } else {
     cuerpo = ofertas.map((t, i) => `<div class="oferta ${i === 0 && ofertas.length > 1 ? 'mejor' : ''}"><div style="flex:1"><b>${esc(t.profesional?.nombre)}</b> ${stat(t.profesional_id).cantidad ? `· <span class="stars">★</span> ${stat(t.profesional_id).promedio.toFixed(1)}` : ''} · <span class="meta">${stat(t.profesional_id).trabajos} trabajos</span>
         <div><span class="m">${pesos(t.monto)}</span>${i === 0 && ofertas.length > 1 ? ' <span class="ver">Mejor precio</span>' : ''}</div><div class="meta">${esc(t.mensaje || '')}</div></div>
-        <div class="acc"><button class="btn verde sm" data-a="aceptar" data-id="${t.id}">Aceptar</button></div></div>`).join('')
+        <div class="acc"><button class="btn verde sm" data-a="aceptar" data-id="${t.id}">Aceptar</button>${waLink(t.profesional?.whatsapp, '') ? `<a class="btn ghost sm" href="${waLink(t.profesional?.whatsapp, `¡Hola ${nombreCorto(t.profesional?.nombre)}! Te escribo por tu presupuesto en ${NOMBRE}: ${t.descripcion}`)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></div>`).join('')
       + esperando.map(t => `<div class="oferta"><div style="flex:1"><b>${esc(t.profesional?.nombre)}</b><div class="meta">Esperando su presupuesto…</div></div></div>`).join('')
-      + (ofertas.length + esperando.length ? `<div><button class="btn ghost sm" data-a="cancelar-grupo" data-g="${base.grupo}">Cancelar pedido</button></div>` : '<p class="nota">Este pedido quedó cerrado.</p>');
+      + (ofertas.length + esperando.length ? `<div class="acc"><button class="btn ghost sm" data-a="cancelar-grupo" data-g="${base.grupo}">Cancelar pedido</button></div>` : '<p class="nota">Este pedido quedó cerrado.</p>');
   }
   return `<div class="grupo"><h4>${rubro(base.rubro).icon} ${rubro(base.rubro).label} · ${fechaLarga(base.fecha_deseada)}</h4><div class="meta">“${esc(base.descripcion)}”</div>${cuerpo}</div>`;
 }
 function itemTrabajoPro(t){
   const link = waLink(t.cliente?.whatsapp, `¡Hola ${nombreCorto(t.cliente?.nombre)}! Soy ${S.perfil.nombre}, de Bien Hecho. Te escribo por el trabajo: ${t.descripcion}`);
-  const com = t.estado === 'confirmado' ? (Number(t.comision) > 0 ? ` · comisión ${pesos(t.comision)} ${t.comision_pagada ? '(pagada)' : '(a pagar)'}` : ' · sin comisión') : '';
+  const com = t.estado === 'confirmado' ? (t.disputa ? ' · en revisión' : Number(t.comision) > 0 ? ` · comisión ${pesos(t.comision)} ${t.comision_pagada ? '(pagada)' : '(a pagar)'}` : ' · sin comisión') : '';
+  const espera = t.estado === 'confirmado' && !t.comision_pagada && Number(t.comision) > 0 && !t.disputa;
   return `<div class="item">
     <div class="avatar">${inicial(t.cliente?.nombre)}</div>
-    <div class="txt"><b>${esc(t.cliente?.nombre)} · ${pesos(t.monto)}</b>
+    <div class="txt"><b>${esc(t.cliente?.nombre)} · ${pesos(montoT(t))}</b>
       <span class="meta">${esc(barrioNombre(t.barrio_id))} · ${fechaLarga(t.fecha_deseada)}${com}</span>
       <div class="meta">“${esc(t.descripcion)}”</div>
-      <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><span class="estado ${CLS[t.estado]}">${ETQ[t.estado]}</span>${t.calificacion ? `<span class="stars">${estrellas(t.calificacion)}</span>` : ''}</div>
+      <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><span class="estado ${CLS[t.estado]}">${ETQ[t.estado]}</span>${t.origen === 'registro' ? '<span class="estado pendiente">Registrado por el vecino</span>' : ''}${t.calificacion ? `<span class="stars">${estrellas(t.calificacion)}</span>${espera ? ' <span class="meta">esperando publicación</span>' : ''}` : ''}</div>
+      ${t.resena && !espera ? `<div class="meta">“${esc(t.resena)}”</div>` : ''}
     </div>
-    <div class="acc">${link && t.estado !== 'confirmado' ? `<a class="btn sec sm" href="${link}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-      ${t.estado === 'aceptado' ? `<button class="btn verde sm" data-a="estado-t" data-id="${t.id}" data-e="terminado">Marcar terminado</button>` : ''}
+    <div class="acc">${t.estado === 'confirmado' && !t.disputa ? `<button class="btn ghost sm" data-a="disputar" data-id="${t.id}">No reconozco este trabajo</button>` : ''}${link && !['confirmado','anulado'].includes(t.estado) ? `<a class="btn sec sm" href="${link}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      ${['presupuestado','aceptado'].includes(t.estado) ? `<button class="btn verde sm" data-a="terminar" data-id="${t.id}">Marcar terminado</button>` : ''}
       ${t.estado === 'presupuestado' ? '<span class="meta">Esperando que el cliente acepte</span>' : ''}
       ${t.estado === 'terminado' ? '<span class="meta">Esperando que el cliente confirme</span>' : ''}</div>
   </div>`;
@@ -1710,7 +1816,7 @@ async function renderAdmin(){
   $('#main').innerHTML = `<div class="wrap page"><h1>Administración</h1><p class="sub">Comisiones de Bien Hecho, profesionales y publicaciones del Market.</p>
     <div id="kpis"></div>
     ${S.api.demo ? '' : `<p style="margin:0 0 14px"><button class="btn sm sec" data-a="borrar-demo">Borrar datos de ejemplo</button> <span class="nota">Hacelo antes del lanzamiento: borra los perfiles, publicaciones y trabajos de ejemplo.</span></p>`}
-    <div class="tabs">${[['comisiones','Comisiones Bien Hecho'],['premium','Premium'],['profesionales','Profesionales'],['productos','Publicaciones del Market'],['usuarios','Usuarios']].map(([k,l]) => `<button class="${tab===k?'on':''}" data-a="admin-tab" data-t="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs">${[['comisiones','Comisiones Bien Hecho'],['ajustes','Ajustes'],['premium','Premium'],['profesionales','Profesionales'],['productos','Publicaciones del Market'],['usuarios','Usuarios']].map(([k,l]) => `<button class="${tab===k?'on':''}" data-a="admin-tab" data-t="${k}">${l}</button>`).join('')}</div>
     <div id="contenido"><p class="nota">Cargando…</p></div></div>`;
   try{
     const [trabajos, pros, perfiles, productos] = await Promise.all([S.api.todosTrabajos(), S.api.todosProfesionales(), S.api.perfiles(), S.api.todosProductos()]);
@@ -1718,7 +1824,7 @@ async function renderAdmin(){
     const mes = new Date(); mes.setDate(1); mes.setHours(0,0,0,0);
     const conf = trabajos.filter(t => t.estado === 'confirmado');
     const delMes = conf.filter(t => new Date(t.confirmado_at) >= mes);
-    const pend = conf.filter(t => !t.comision_pagada).reduce((s, t) => s + Number(t.comision), 0);
+    const pend = conf.filter(t => !t.comision_pagada && !t.disputa).reduce((s, t) => s + Number(t.comision), 0);
     $('#kpis').innerHTML = `<div class="kpis">
       <div class="kpi"><div class="v">${delMes.length}</div><div class="l">trabajos confirmados este mes</div></div>
       <div class="kpi"><div class="v">${pesos(delMes.reduce((s, t) => s + Number(t.comision), 0))}</div><div class="l">comisiones generadas este mes</div></div>
@@ -1737,18 +1843,32 @@ async function renderAdmin(){
       return;
     }
     const c = $('#contenido');
+    if (tab === 'ajustes'){
+      const k = cfg();
+      c.innerHTML = `<form class="form" data-f="ajustes" style="max-width:480px">
+        <h3 style="margin:4px 0 0">Comisión de Bien Hecho</h3>
+        <label>Comisión por trabajo confirmado (%)<input type="number" name="comision_pct" min="0" max="50" step="0.5" required value="${k.comision_pct}"></label>
+        <label class="chk"><input type="checkbox" name="primer_gratis" ${k.primer_gratis ? 'checked' : ''}><span>El primer trabajo de cada profesional no paga comisión</span></label>
+        <label>Días para pagar antes de pausar el perfil<input type="number" name="dias_gracia" min="1" max="60" required value="${k.dias_gracia}"></label>
+        <label>Días para preguntarle al vecino si contrató<input type="number" name="dias_confirmacion" min="1" max="30" required value="${k.dias_confirmacion}"></label>
+        <button class="btn verde">Guardar ajustes</button>
+        <p class="nota">Los cambios se aplican a los trabajos que se confirmen desde ahora. Los profesionales Premium pagan la mitad.</p>
+      </form>`;
+    }
     if (tab === 'comisiones'){
+      const disp = trabajos.filter(t => t.estado === 'confirmado' && t.disputa);
+      const dispHtml = disp.length ? `<h3 style="margin:4px 0 10px">Trabajos que el profesional no reconoce (${disp.length})</h3><div class="lista" style="margin-bottom:18px">${disp.map(t => `<div class="item"><div class="txt"><b>${esc(t.profesional?.nombre)} · ${pesos(montoT(t))}</b><span class="meta">Cliente: ${esc(t.cliente?.nombre)} · ${t.origen === 'registro' ? 'registrado por el vecino' : 'pedido por la app'} · ${t.calificacion || '-'} ★</span><div class="meta">Motivo: “${esc(t.disputa_motivo || '')}”</div></div><div class="acc"><button class="btn sm" data-a="disputa" data-id="${t.id}" data-v="1">Anular</button><button class="btn ghost sm" data-a="disputa" data-id="${t.id}" data-v="0">Mantener</button></div></div>`).join('')}</div>` : '';
       const filas = pros.map(p => {
         const ts = conf.filter(t => t.profesional_id === p.id);
-        return {p, trabajos: ts.length, total: ts.reduce((s, t) => s + Number(t.monto), 0), pend: ts.filter(t => !t.comision_pagada).reduce((s, t) => s + Number(t.comision), 0), pausado: stat(p.id).pausado};
+        return {p, trabajos: ts.length, total: ts.reduce((s, t) => s + montoT(t), 0), pend: ts.filter(t => !t.comision_pagada && !t.disputa).reduce((s, t) => s + Number(t.comision), 0), pausado: stat(p.id).pausado, esperando: stat(p.id).esperando};
       }).filter(f => f.trabajos).sort((a, b) => b.pend - a.pend);
-      c.innerHTML = `<div class="scroll-x"><table class="tabla"><thead><tr><th>Profesional</th><th class="num">Trabajos</th><th class="num">Facturado</th><th class="num">A cobrar</th><th></th></tr></thead><tbody>
+      c.innerHTML = dispHtml + `<div class="scroll-x"><table class="tabla"><thead><tr><th>Profesional</th><th class="num">Trabajos</th><th class="num">Facturado</th><th class="num">A cobrar</th><th></th></tr></thead><tbody>
         ${filas.map(f => {
-          const link = waLink(f.p.whatsapp, `¡Hola ${nombreCorto(f.p.nombre)}! Te paso el resumen de Bien Hecho: tenés ${pesos(f.pend)} de comisiones por tus trabajos. Podés transferir al alias ${CONFIG.ALIAS_COBRO}. ¡Gracias!`);
+          const link = waLink(f.p.whatsapp, `¡Hola ${nombreCorto(f.p.nombre)}! Te paso el resumen de Bien Hecho: tenés ${pesos(f.pend)} de comisiones${f.esperando ? ` y ${f.esperando} ${f.esperando === 1 ? 'calificación esperando' : 'calificaciones esperando'} para publicarse en tu perfil` : ''}. Podés transferir al alias ${CONFIG.ALIAS_COBRO}. ¡Gracias!`);
           return `<tr><td><b>${esc(f.p.nombre)}</b><div class="meta">${rubro(f.p.rubro).label}${f.pausado ? ' · <span class="estado porcobrar">Pausado</span>' : ''}</div></td><td class="num">${f.trabajos}</td><td class="num">${pesos(f.total)}</td><td class="num"><b>${pesos(f.pend)}</b></td>
           <td><div class="acc">${f.pend > 0 && link ? `<a class="btn sec sm" href="${link}" target="_blank" rel="noopener">Cobrar</a>` : ''}${f.pend > 0 ? `<button class="btn verde sm" data-a="pagado-pro" data-id="${f.p.id}">Marcar pagado</button>` : '<span class="meta">al día</span>'}</div></td></tr>`;
         }).join('')}</tbody></table></div>
-        <p class="nota">Los trabajos pagados por la app ya descuentan la comisión solos. Los pagados en mano se cobran cada semana: tocá “Cobrar” para mandar el resumen por WhatsApp. Si pasan ${CONFIG.DIAS_GRACIA} días sin pagar, el perfil se pausa solo.</p>`;
+        <p class="nota">Los trabajos pagados por la app ya descuentan la comisión solos. Los pagados en mano se cobran cada semana: tocá “Cobrar” para mandar el resumen por WhatsApp. Si pasan ${cfg().dias_gracia} días sin pagar, el perfil se pausa solo.</p>`;
     }
     if (tab === 'profesionales') c.innerHTML = `<div class="scroll-x"><table class="tabla"><thead><tr><th>Profesional</th><th>Rubro</th><th class="num">Trabajos</th><th class="num">Opinión</th><th>Estado</th><th></th></tr></thead><tbody>
       ${pros.map(p => { const s = stat(p.id); return `<tr><td><b>${esc(p.nombre)}</b><div class="meta">DNI ${esc(p.dni || '-')}</div></td><td>${rubro(p.rubro).label}</td><td class="num">${s.trabajos}</td><td class="num">${s.cantidad ? s.promedio.toFixed(1) + ' ★' : '-'}</td>
@@ -1772,7 +1892,6 @@ async function renderAdmin(){
 
 const LEGAL_PIE = `<p class="nota" style="margin-top:18px">Versión ${CONFIG.TERMINOS_VERSION}. Borrador para revisar con un abogado antes del lanzamiento.</p>`;
 function terminos(){
-  const tr = CONFIG.TRAMOS.map((t, i) => `${pesos(t.fee)} ${t.hasta === Infinity ? `para trabajos de más de ${pesos(CONFIG.TRAMOS[i-1].hasta)}` : `para trabajos de hasta ${pesos(t.hasta)}`}`).join('; ');
   abrirModal(`<div class="cuerpo legal"><h3>Términos y condiciones de uso</h3>
     <p>Estos términos regulan el uso de ${NOMBRE} (la "Plataforma"), que incluye el Market y el segmento Bien Hecho. Al crear una cuenta o usar la Plataforma aceptás estos términos y la <a href="#" data-a="privacidad">política de privacidad</a>.</p>
     <h4>1. Qué es ${NOMBRE}</h4>
@@ -1783,7 +1902,7 @@ function terminos(){
     <p>Publicar, comprar y vender en el Market es gratis. Cada vendedor es el único responsable por lo que publica: que sea propio o tenga derecho a venderlo, su descripción, precio, estado, calidad, entrega y, cuando corresponda, las habilitaciones sanitarias o comerciales necesarias. Las condiciones de pago y entrega se acuerdan entre comprador y vendedor. Destacar una publicación es opcional y tiene el costo informado en la Plataforma.</p>
     <h4>4. Bien Hecho</h4>
     <p>Sumarse como profesional es gratis. Cada profesional es independiente y responsable de su trabajo, sus herramientas, materiales, seguros, matrículas e inscripciones fiscales, y de cumplir las normas de ingreso de cada barrio. Para poder ingresar a los barrios, el profesional informa su DNI, patente y vehículo, que solo se comparten con el cliente que aceptó su presupuesto.</p>
-    <p>Por cada trabajo confirmado por el cliente, el profesional paga a ${NOMBRE} una comisión fija según el monto del presupuesto: ${tr}. El primer trabajo de cada profesional no paga comisión. Si el cliente paga por la Plataforma, la comisión se descuenta en el momento. Si paga en mano, el profesional tiene ${CONFIG.DIAS_GRACIA} días para pagarla; vencido ese plazo, su perfil se pausa y deja de aparecer en las búsquedas hasta que la pague.</p>
+    <p>Los profesionales pueden contactar al cliente por WhatsApp desde el pedido para coordinar la visita y presupuestar. Cuando termina el trabajo, el profesional informa el monto cobrado y el cliente lo confirma y lo califica. El cliente también puede registrar y calificar un trabajo que haya hecho un profesional de la Plataforma. Por cada trabajo confirmado, el profesional paga a ${NOMBRE} una comisión del ${pct()}% del monto final${cfg().primer_gratis ? '; el primer trabajo de cada profesional no paga comisión' : ''}. Si el cliente paga por la Plataforma, la comisión se descuenta en el momento. Si paga en mano, la calificación se publica en el perfil del profesional cuando paga la comisión, y tiene ${cfg().dias_gracia} días para hacerlo; vencido ese plazo, su perfil se pausa y deja de aparecer en las búsquedas hasta que la pague. Si un profesional no reconoce un trabajo, puede pedir su revisión; ${NOMBRE} lo revisa y puede anularlo. El porcentaje de comisión puede cambiar con aviso previo y se aplica a los trabajos confirmados desde el cambio.</p>
     <h4>5. Plan gratis y plan Premium</h4>
     <p>Usar ${NOMBRE} es gratis. El plan gratis permite hasta ${CONFIG.LIMITE_GRATIS} publicaciones activas en el Market, con ${CONFIG.FOTOS_GRATIS} fotos cada una, que duran ${CONFIG.DIAS_VIGENCIA} días y se pueden renovar. El plan Premium cuesta ${CONFIG.PREMIUM_PRECIO} por mes y suma: publicaciones ilimitadas y sin vencimiento, hasta ${CONFIG.FOTOS_PREMIUM} fotos, ${CONFIG.MAX_DESTACADAS} publicaciones destacadas a la vez, subir publicaciones al inicio una vez por día, estadísticas de vistas y contactos y, para profesionales, 50% menos de comisión, primer lugar en su rubro y hasta ${CONFIG.FOTOS_PRO_PREMIUM} fotos de sus trabajos. Se paga por mes adelantado, se renueva cada mes y se puede cancelar cuando quieras; al vencer sin renovar, la cuenta vuelve al plan gratis y las publicaciones pasan a tener vencimiento. El precio puede actualizarse con aviso previo de 30 días.</p>
     <h4>6. Pagos</h4>
@@ -1806,7 +1925,7 @@ function privacidad(){
     <h4>Qué datos recolectamos</h4>
     <p>Nombre, email, barrio, lote, WhatsApp y foto de perfil (si ingresás con Google). Lo que publicás, tus pedidos, presupuestos, calificaciones y reseñas. Si sos profesional, además: rubro, barrios donde trabajás, DNI, patente y vehículo.</p>
     <h4>Para qué los usamos</h4>
-    <p>Solo para que funcione la Plataforma: mostrar publicaciones y profesionales de tu barrio, conectar a compradores con vendedores y a clientes con profesionales, calcular y cobrar comisiones, prevenir fraudes y mejorar el servicio. No vendemos tus datos.</p>
+    <p>Solo para que funcione la Plataforma: mostrar publicaciones y profesionales de tu barrio, conectar a compradores con vendedores y a clientes con profesionales, calcular y cobrar comisiones, enviar notificaciones, prevenir fraudes y mejorar el servicio. No vendemos tus datos.</p>
     <h4>Quién los ve</h4>
     <p>Tu nombre y barrio son visibles en tus publicaciones. Tu WhatsApp y lote solo los ven usuarios registrados con los que tenés una operación. El DNI, la patente y el vehículo del profesional solo los ve el cliente que aceptó su presupuesto, para gestionar el ingreso al barrio.</p>
     <h4>Dónde se guardan</h4>
@@ -1824,7 +1943,7 @@ function comoFunciona(){
     <h4>✅ Bien Hecho</h4>
     <p>Pedí presupuesto a hasta 3 profesionales recomendados por tus vecinos, comparalos y aceptá el que más te convenga. Mandá la ficha a la guardia por WhatsApp, y cuando el trabajo esté hecho confirmalo, elegí cómo pagaste y calificá.</p>
     <h4>Preguntas frecuentes</h4>
-    <p><b>¿Cuánto cuesta?</b> Para los vecinos, nada. Los profesionales pagan una comisión fija solo por trabajo confirmado, y el primero es gratis.</p>
+    <p><b>¿Cuánto cuesta?</b> Para los vecinos, nada. Los profesionales pagan el ${pct()}% solo por trabajo confirmado${cfg().primer_gratis ? ', y el primero es gratis' : ''}.</p>
     <p><b>¿Cómo sé que el profesional es confiable?</b> Ves cuántos trabajos hizo, en cuántas casas de tu barrio y las calificaciones de otros vecinos. Los perfiles con el sello Bien Hecho están verificados.</p>
     <p><b>¿Qué pasa si tengo un problema con una compra?</b> Escribile al vendedor por WhatsApp. Si no se resuelve, avisanos y lo revisamos.</p>
     ${LEGAL_PIE}</div>`);
@@ -1929,15 +2048,20 @@ document.addEventListener('click', async e => {
         toast('Pedido cancelado'); renderPanel(); break; }
       case 'ficha': verFicha(Number(id)); break;
       case 'confirmar': abrirConfirmar(S.cache.trabajosC.find(t => t.id === Number(id))); break;
-      case 'confirmar-pago': {
+      case 'no-contratado': {
         const t = S.cache.trabajosC.find(x => x.id === Number(id));
-        const terminar = async pago => { await S.api.confirmarTrabajo(t.id, pago); S.stats = await S.api.statsProfesionales(); S.cache.trabajosC = await S.api.trabajosCliente(); abrirCalificar(t.id, 'trabajo', t.profesional?.nombre, `${rubro(t.rubro).label} · ${pesos(t.monto)}`); };
-        if (el.dataset.p === 'app') checkout(`${rubro(t.rubro).label} · ${t.profesional?.nombre}`, t.descripcion, t.monto, () => terminar('app'));
-        else await terminar('mano');
-        break; }
+        await S.api.estadoTrabajo(t.id, 'no_contratado'); cerrarModal(); toast('Gracias por avisarnos'); renderPanel(); break; }
+      case 'registrar-t': if (!S.perfil){ abrirLogin('Para calificar a un profesional, ingresá o creá tu cuenta (es gratis).'); break; } abrirRegistrar(S.pros.find(p => p.id === id)); break;
+      case 'terminar': abrirTerminar(S.cache.trabajosP.find(t => t.id === Number(id))); break;
+      case 'disputar': {
+        const motivo = prompt('Contanos por qué no reconocés este trabajo (lo revisa el administrador):');
+        if (!motivo) break;
+        await S.api.disputar(Number(id), motivo.slice(0, 300)); S.stats = await S.api.statsProfesionales(); toast('Lo vamos a revisar'); renderPanel(); break; }
+      case 'disputa': await S.api.resolverDisputa(Number(id), el.dataset.v === '1'); S.stats = await S.api.statsProfesionales(); toast(el.dataset.v === '1' ? 'Trabajo anulado' : 'Trabajo mantenido'); renderAdmin(); break;
+      case 'push': await activarPush(); toast('¡Listo! Te vamos a avisar en este celular'); S.vista === 'panel' ? renderPanel() : null; break;
       case 'calificar-t': { const t = S.cache.trabajosC.find(x => x.id === Number(id)); abrirCalificar(t.id, 'trabajo', t.profesional?.nombre, `${rubro(t.rubro).label} · ${pesos(t.monto)}`); break; }
       case 'pagar-comisiones': {
-        if (!S.api.demo){ await S.api.pagarMisComisiones(); break; }
+        if (!S.api.demo){ abrirPagoComisiones(Number(el.dataset.total), Number(el.dataset.n || 1)); break; }
         checkout('Comisiones de Bien Hecho', S.perfil.nombre, Number(el.dataset.total), async () => { await S.api.pagarMisComisiones(); S.stats = await S.api.statsProfesionales(); S.pros = await S.api.profesionales(); cerrarModal(); toast('¡Comisiones pagadas! Tu perfil está al día'); renderPanel(); });
         break; }
       // Admin
@@ -1969,6 +2093,25 @@ document.addEventListener('submit', async e => {
       await new Promise(r => setTimeout(r, 1200));
       const fn = S.cache.onPagar; S.cache.onPagar = null; toast('Pago aprobado');
       return fn && fn();
+    }
+    if (f === 'confirmar-t' || f === 'registrar-t'){
+      const d = { monto_final: Number(form.monto.value), pago: form.pago.value, calificacion: Number(form.n.value), resena: form.txt.value.trim(), descripcion: form.descripcion?.value.trim() };
+      const fin = async () => {
+        if (f === 'confirmar-t') await S.api.confirmarTrabajo(Number(form.dataset.id), d); else await S.api.registrarTrabajo(form.dataset.id, d);
+        S.stats = await S.api.statsProfesionales(); cerrarModal(); toast('¡Gracias! Tu calificación ayuda a todo el barrio');
+        if (S.vista === 'panel') renderPanel();
+      };
+      if (d.pago === 'app') return checkout('Bien Hecho', d.descripcion || 'Pago del trabajo', d.monto_final, fin);
+      return fin();
+    }
+    if (f === 'terminar'){
+      await S.api.terminarTrabajo(Number(form.dataset.id), Number(form.monto.value));
+      cerrarModal(); toast('Le avisamos al cliente para que confirme y te califique'); return renderPanel();
+    }
+    if (f === 'ajustes'){
+      const c = { comision_pct: Number(form.comision_pct.value), primer_gratis: form.primer_gratis.checked, dias_gracia: Number(form.dias_gracia.value), dias_confirmacion: Number(form.dias_confirmacion.value) };
+      await S.api.guardarConfig(c); S.config = await S.api.config(); S.stats = await S.api.statsProfesionales();
+      toast(`Guardado: comisión del ${pct()}%`); return renderAdmin();
     }
     if (f === 'presupuesto'){
       await S.api.presupuestar(Number(form.dataset.id), Number(form.monto.value), form.mensaje.value.trim());
@@ -2042,6 +2185,8 @@ document.addEventListener('error', e => {
 function rutaHash(){
   const h = location.hash.slice(1);
   if (h === 'terminos') terminos(); else if (h === 'privacidad') privacidad(); else if (h === 'como-funciona') comoFunciona();
+  else if (h.startsWith('panel') && S.perfil){ S.vista = 'panel'; S.tab = h.split(':')[1] || 'resumen'; history.replaceState(null, '', location.pathname + location.search); render(); }
+  else if (h === 'admin' && S.perfil?.is_admin){ S.vista = 'admin'; S.adminTab = 'premium'; history.replaceState(null, '', location.pathname + location.search); render(); }
 }
 window.addEventListener('hashchange', rutaHash);
 
