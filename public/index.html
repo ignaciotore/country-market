@@ -291,6 +291,35 @@
 .btn-huella{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 16px;border-radius:12px;border:0;background:#173A2A;color:#fff;font:700 15px/1 inherit;font-family:inherit;cursor:pointer;margin-bottom:10px;box-shadow:0 6px 18px rgba(23,58,42,.25)}
 .btn-huella span:first-child{font-size:20px}
 .btn-huella:disabled{opacity:.6}
+/* ---- Premium ---- */
+.sello-prem{display:inline-flex;align-items:center;gap:4px;background:linear-gradient(135deg,#F4B740,#F7CB6A);color:#173A2A;font-weight:700;font-size:11.5px;line-height:1;padding:5px 9px;border-radius:20px;letter-spacing:.02em;white-space:nowrap;vertical-align:middle}
+.sello-prem.grande{font-size:14px;padding:8px 14px}
+.prem-txt{color:#B7791F;font-weight:700}
+.prem-nav{color:#B7791F !important;font-weight:700}
+.premium h3{margin:12px 0 6px}
+.precio-prem{display:flex;align-items:baseline;gap:10px;margin:4px 0 16px}
+.precio-prem b{font:700 34px/1 Fraunces,Georgia,serif;color:#173A2A}
+.precio-prem span{color:#5E6B63;font-size:14px}
+table.comp{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px}
+table.comp th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#5E6B63;text-align:center;padding:8px 6px;border-bottom:1px solid #E4E1D8}
+table.comp th.p{color:#B7791F}
+table.comp td{padding:10px 6px;border-bottom:1px solid #EFECE4;text-align:center;color:#5E6B63}
+table.comp td:first-child{text-align:left;color:#1d2a23}
+table.comp td.p{font-weight:700;color:#173A2A;background:#FFF8E7}
+table.comp tr.sec td{background:transparent;font-weight:700;font-size:13px;color:#173A2A;padding-top:16px;text-align:left}
+.plan-box{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;border:1px solid #E4E1D8;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.plan-box>div{flex:1 1 260px;display:flex;flex-direction:column;gap:4px}
+.plan-box span{color:#5E6B63;font-size:14px;line-height:1.45}
+.plan-box.prem{background:#FFF8E7;border-color:#F4D58A}
+.plan-nota{background:#FFF8E7;border:1px solid #F4D58A;border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.45;color:#5b4a1f}
+.plan-nota a{color:#B7791F;font-weight:700}
+.stats{display:block;font-size:13px;color:#173A2A;margin-top:4px}
+.stats.lock{color:#B7791F;text-decoration:none;font-weight:600}
+.estado.vencida{background:#FDE7E4;color:#B3261E;padding:2px 7px;border-radius:10px;font-size:12px}
+.banner-prem{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:linear-gradient(135deg,#173A2A,#1f4a36);color:#fff;border-radius:18px;padding:22px;margin:18px 0}
+.banner-prem>div{flex:1 1 300px}
+.banner-prem h3{margin:10px 0 6px;color:#fff}
+.banner-prem p{margin:0;color:#dfe8e2;line-height:1.5}
 
 </style>
 </head>
@@ -313,6 +342,13 @@ const CONFIG = {
   TRAMOS: [ {hasta: 50000, fee: 1500}, {hasta: 200000, fee: 4000}, {hasta: Infinity, fee: 8000} ],
   DIAS_GRACIA: 7,               // días para pagar la comisión antes de pausar el perfil
   PRECIO_DESTACADO: 2500,       // $ por 7 días (Market)
+  // Plan Premium (vecinos, emprendedores y profesionales)
+  PREMIUM_PRECIO: 'USD 10',
+  LIMITE_GRATIS: 5,             // publicaciones activas en el plan gratis
+  FOTOS_GRATIS: 3, FOTOS_PREMIUM: 10,
+  DIAS_VIGENCIA: 30,            // las publicaciones gratis duran 30 días
+  MAX_DESTACADAS: 2,            // destacadas a la vez con Premium
+  FOTOS_PRO_GRATIS: 1, FOTOS_PRO_PREMIUM: 8,
   WHATSAPP_ADMIN: '',           // ej: 5491122334455
   ALIAS_COBRO: 'countrymarket.mp',
 };
@@ -365,6 +401,11 @@ const inicial = s => (String(s || '?').trim()[0] || '?').toUpperCase();
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const hoyLocal = () => ymd(new Date());
 const esDestacado = p => p.destacado_hasta && new Date(p.destacado_hasta) > new Date();
+const esPremium = pf => !!(pf?.premium_hasta && new Date(pf.premium_hasta) > new Date());
+const yoPremium = () => esPremium(S.perfil);
+const vencida = p => !esPremium(p.vendedor) && p.vence_at && new Date(p.vence_at) <= new Date();
+const diasPara = d => Math.max(0, Math.ceil((new Date(d) - Date.now()) / 864e5));
+const selloPremium = (txt = 'Premium') => `<span class="sello-prem">★ ${txt}</span>`;
 const estrellas = n => '★★★★★'.slice(0, Math.round(n)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(n));
 const nombreCorto = s => String(s || '').split(' ')[0];
 function waLink(numero, texto){
@@ -399,7 +440,8 @@ function galeria(p){
 async function fotosABlobs(archivos){
   return Promise.all([...archivos].slice(0, 6).map(f => achicarFoto(f, 1600).then(c => new Promise(r => c.toBlob(r, 'image/jpeg', 0.82)))));
 }
-const imgPro = p => imgTag(p.foto_url, rubro(p.rubro).icon, p.nombre);
+const imgPro = p => imgTag((p.fotos && p.fotos[0]) || p.foto_url, rubro(p.rubro).icon, p.nombre);
+const galeriaPro = p => galeria({ fotos: (p.fotos && p.fotos.length ? p.fotos : (p.foto_url ? [p.foto_url] : [])), categoria: 'otros', titulo: p.nombre });
 const precioTxt = p => `${pesos(p.precio)}${p.tipo_item === 'servicio' && p.unidad ? ` <small>${esc(p.unidad)}</small>` : ''}`;
 
 // Estadísticas de profesionales a partir de los trabajos (se usa en modo prueba)
@@ -422,7 +464,7 @@ function calcularStats(trabajos){
 // =====================================================================
 //  MODO PRUEBA (datos de ejemplo guardados en este navegador)
 // =====================================================================
-const CLAVE = 'country-market-demo-v1';
+const CLAVE = 'country-market-demo-v2';
 function semilla(){
   const dias = n => new Date(Date.now() + n * 864e5).toISOString();
   const db = { pid:1, oid:1, tid:1, gid:1, actual:null,
@@ -436,7 +478,7 @@ function semilla(){
   const U = (id, nombre, barrio_id, lote, whatsapp, tipo = 'vecino', extra = {}) => db.profiles.push({id, email: id.slice(2) + '@prueba.com', nombre, barrio_id, lote, whatsapp, tipo, is_admin:false, created_at: dias(-90), ...extra});
   U('u-martin','Martín Gómez',4,'301','1155550104');
   U('u-sofi','Sofía Lagos',2,'57','1155550105');
-  U('u-lucia','Lucía Ferreyra',1,'214','1155550101','emprendedor');
+  U('u-lucia','Lucía Ferreyra',1,'214','1155550101','emprendedor', {premium_hasta: dias(24)});
   U('u-caro','Carolina Paz',8,'88','1155550102','emprendedor');
   U('u-vale','Valentina Sosa',2,'140','1155550106','emprendedor');
   U('u-admin','Admin Country Market',1,'-','', 'vecino', {is_admin:true});
@@ -490,7 +532,8 @@ function semilla(){
   // Market
   const P = (vendedor_id, tipo_item, titulo, precio, categoria, fotoId, descripcion, extra = {}) => {
     const v = db.profiles.find(x => x.id === vendedor_id);
-    db.productos.push({id: db.pid++, vendedor_id, tipo_item, titulo, precio, unidad:'', categoria, descripcion, barrio_id: v.barrio_id, foto_url: foto(fotoId), estado:'activo', destacado_hasta:null, created_at: dias(-db.pid / 2), ...extra});
+    const creado = dias(-db.pid / 2);
+    db.productos.push({id: db.pid++, vendedor_id, tipo_item, titulo, precio, unidad:'', categoria, descripcion, barrio_id: v.barrio_id, foto_url: foto(fotoId), fotos: [foto(fotoId)], estado:'activo', destacado_hasta:null, created_at: creado, subido_at: creado, vence_at: new Date(new Date(creado).getTime() + 30 * 864e5).toISOString(), vistas: 20 + (db.pid * 37) % 140, contactos: 1 + (db.pid * 7) % 12, ...extra});
   };
   P('u-lucia','producto','Torta Selva Negra',24000,'comida','photo-1606890737304-57a1ca8a5b62','Tres capas de bizcochuelo de chocolate, crema chantilly y cerezas. Para 12 porciones. Encargos con 48 h de anticipación.', {destacado_hasta: dias(5)});
   P('u-lucia','producto','Empanadas caseras x12',16500,'comida','photo-1769254870299-338bfd99aabd','Carne cortada a cuchillo, pollo o jamón y queso. Se entregan congeladas, listas para el horno.');
@@ -518,6 +561,10 @@ function semilla(){
   PED(1,'u-martin','entregado',5,{calificacion:5, resena:'¡La mejor torta!'});
   PED(16,'u-martin','entregado',3,{cantidad:4, calificacion:5, resena:'Mi hijo está feliz.'});
   PED(2,'u-sofi','pendiente',0,{nota:'Mitad carne, mitad pollo'});
+  // Lucas (electricista) es profesional Premium; la MacBook de Martín venció (para probar "Renovar")
+  db.profiles.find(p => p.id === 'u-lucas').premium_hasta = dias(18);
+  const mac = db.productos.find(p => p.titulo.startsWith('MacBook')); if (mac) mac.vence_at = dias(-2);
+  db.solicitudes = [{id: 1, user_id: 'u-sofi', estado: 'pendiente', created_at: dias(-1)}];
   return db;
 }
 
@@ -531,7 +578,8 @@ function crearDemoApi(){
   const perfil = id => db.profiles.find(p => p.id === id);
   const conVendedor = p => ({...p, vendedor: perfil(p.vendedor_id), barrio: db.barrios.find(b => b.id === p.barrio_id)});
   const conPartes = o => ({...o, comprador: perfil(o.comprador_id), vendedor: perfil(o.vendedor_id)});
-  const proPublico = p => { const u = perfil(p.id); const {dni, patente, vehiculo, ...pub} = p; return {...pub, nombre: u.nombre, barrio_id: u.barrio_id}; };
+  const proPublico = p => { const u = perfil(p.id); const {dni, patente, vehiculo, ...pub} = p; return {...pub, nombre: u.nombre, barrio_id: u.barrio_id, premium_hasta: u.premium_hasta}; };
+  const activosGratis = (uid, sin) => db.productos.filter(p => p.vendedor_id === uid && p.estado === 'activo' && new Date(p.vence_at) > new Date() && p.id !== sin).length;
   const conPartesT = t => ({...t, cliente: perfil(t.cliente_id), profesional: {...proPublico(db.profesionales.find(p => p.id === t.profesional_id)), whatsapp: perfil(t.profesional_id).whatsapp}});
   const trabajo = id => db.trabajos.find(t => t.id === id);
   return {
@@ -557,7 +605,41 @@ function crearDemoApi(){
     async guardarPerfil(c){ Object.assign(necesita(), c); guardar(); return yo(); },
     async barrios(){ return db.barrios; },
     // ---- Market ----
-    async productos(){ return db.productos.filter(p => p.estado === 'activo').map(conVendedor); },
+    async productos(){ return db.productos.filter(p => p.estado === 'activo').map(conVendedor).filter(p => !vencida(p)); },
+    async contar(pid, tipo){ const p = db.productos.find(x => x.id === pid); if (p && p.vendedor_id !== db.actual){ p[tipo === 'vista' ? 'vistas' : 'contactos'] = (p[tipo === 'vista' ? 'vistas' : 'contactos'] || 0) + 1; guardar(); } },
+    async contarPro(pid){ const p = db.profesionales.find(x => x.id === pid); if (p && p.id !== db.actual){ p.vistas = (p.vistas || 0) + 1; guardar(); } },
+    async renovar(pid){
+      const u = necesita(); const p = db.productos.find(x => x.id === pid && x.vendedor_id === u.id);
+      if (!esPremium(u) && activosGratis(u.id, pid) >= CONFIG.LIMITE_GRATIS) throw new Error(`Llegaste al límite de ${CONFIG.LIMITE_GRATIS} publicaciones activas del plan gratis. Pasate a Premium para publicar sin límite.`);
+      Object.assign(p, {estado:'activo', vence_at: new Date(Date.now() + CONFIG.DIAS_VIGENCIA * 864e5).toISOString(), subido_at: new Date().toISOString()}); guardar();
+    },
+    async subir(pid){
+      const u = necesita(); const p = db.productos.find(x => x.id === pid && x.vendedor_id === u.id);
+      if (!esPremium(u)) throw new Error('Subir al inicio es un beneficio de Premium');
+      if (new Date(p.subido_at) > new Date(Date.now() - 864e5)) throw new Error('Ya la subiste hoy. Podés volver a subirla en 24 horas.');
+      p.subido_at = new Date().toISOString(); guardar();
+    },
+    async destacarMio(pid, on){
+      const u = necesita(); const p = db.productos.find(x => x.id === pid && x.vendedor_id === u.id);
+      if (on){
+        if (!esPremium(u)) throw new Error('Destacar publicaciones es un beneficio de Premium');
+        if (db.productos.filter(x => x.vendedor_id === u.id && x.id !== pid && esDestacado(x)).length >= CONFIG.MAX_DESTACADAS) throw new Error(`Con Premium podés tener hasta ${CONFIG.MAX_DESTACADAS} publicaciones destacadas a la vez`);
+        p.destacado_hasta = u.premium_hasta;
+      } else p.destacado_hasta = null;
+      guardar();
+    },
+    async pedirPremium(){ const u = necesita(); u.premium_hasta = new Date(Date.now() + 30 * 864e5).toISOString(); guardar(); },
+    async miSolicitudPremium(){ return null; },
+    async solicitudesPremium(){ return (db.solicitudes || []).filter(x => x.estado === 'pendiente').map(x => ({...x, perfil: perfil(x.user_id)})); },
+    async activarPremium(uid, dias){
+      const u = perfil(uid);
+      u.premium_hasta = dias <= 0 ? null : new Date(Math.max(Date.now(), new Date(u.premium_hasta || 0).getTime()) + dias * 864e5).toISOString();
+      if (dias <= 0) db.productos.filter(p => p.vendedor_id === uid).forEach(p => p.destacado_hasta = null);
+      else (db.solicitudes || []).filter(x => x.user_id === uid && x.estado === 'pendiente').forEach(x => x.estado = 'activada');
+      guardar(); return u.premium_hasta;
+    },
+    async descartarSolicitud(sid){ const x = (db.solicitudes || []).find(y => y.id === sid); if (x) x.estado = 'descartada'; guardar(); },
+    async subirFotosPro(archivos){ return Promise.all([...archivos].map(f => achicarFoto(f, 700).then(c => c.toDataURL('image/jpeg', 0.75)))); },
     async ratingsMarket(){
       const r = {};
       db.pedidos.filter(o => o.calificacion).forEach(o => { r[o.vendedor_id] ??= {suma:0, cantidad:0}; r[o.vendedor_id].suma += o.calificacion; r[o.vendedor_id].cantidad++; });
@@ -571,14 +653,21 @@ function crearDemoApi(){
     async todosProductos(){ return db.productos.map(conVendedor); },
     async crearProducto(d, archivos = []){
       const u = necesita();
+      if (!esPremium(u) && activosGratis(u.id) >= CONFIG.LIMITE_GRATIS) throw new Error(`Llegaste al límite de ${CONFIG.LIMITE_GRATIS} publicaciones activas del plan gratis. Pasate a Premium para publicar sin límite.`);
+      if (!esPremium(u) && archivos.length > CONFIG.FOTOS_GRATIS) throw new Error(`El plan gratis permite ${CONFIG.FOTOS_GRATIS} fotos por publicación`);
       const fotos = await Promise.all([...archivos].slice(0, 6).map(f => achicarFoto(f, 700).then(c => c.toDataURL('image/jpeg', 0.75))));
-      db.productos.unshift({id: db.pid++, vendedor_id: u.id, barrio_id: u.barrio_id, estado:'activo', destacado_hasta:null, created_at: new Date().toISOString(), foto_url: fotos[0] || null, fotos, ...d});
+      const ahora = new Date().toISOString();
+      db.productos.unshift({id: db.pid++, vendedor_id: u.id, barrio_id: u.barrio_id, estado:'activo', destacado_hasta:null, created_at: ahora, subido_at: ahora, vence_at: new Date(Date.now() + CONFIG.DIAS_VIGENCIA * 864e5).toISOString(), vistas:0, contactos:0, foto_url: fotos[0] || null, fotos, ...d});
       guardar();
     },
-    async editarProducto(id, c){ Object.assign(db.productos.find(x => x.id === id), c); guardar(); },
+    async editarProducto(id, c){
+      const p = db.productos.find(x => x.id === id), u = perfil(p.vendedor_id);
+      if (c.estado === 'activo' && p.estado !== 'activo' && !esPremium(u) && !yo()?.is_admin && activosGratis(u.id, id) >= CONFIG.LIMITE_GRATIS) throw new Error(`Llegaste al límite de ${CONFIG.LIMITE_GRATIS} publicaciones activas del plan gratis.`);
+      Object.assign(p, c); guardar();
+    },
     async borrarProducto(id){ db.productos = db.productos.filter(x => x.id !== id); guardar(); },
     async crearPedido(p, d){
-      const u = necesita();
+      const u = necesita(); this.contar(p.id, 'contacto');
       if (p.vendedor_id === u.id) throw new Error('No podés comprar tu propia publicación');
       const o = {id: db.oid++, producto_id: p.id, titulo: p.titulo, tipo_item: p.tipo_item, comprador_id: u.id, vendedor_id: p.vendedor_id, precio: p.precio, cantidad: d.cantidad, nota: d.nota, fecha_turno: d.fecha_turno, estado:'pendiente', calificacion:null, resena:'', entregado_at:null, created_at:new Date().toISOString()};
       db.pedidos.unshift(o); guardar(); return conPartes(o);
@@ -622,7 +711,9 @@ function crearDemoApi(){
     async confirmarTrabajo(id, pago){
       const t = trabajo(id);
       const previos = db.trabajos.filter(x => x.profesional_id === t.profesional_id && x.estado === 'confirmado').length;
-      Object.assign(t, {estado:'confirmado', pago, confirmado_at:new Date().toISOString(), comision: previos === 0 ? 0 : comisionDe(t.monto), comision_pagada: pago === 'app'});
+      let comision = previos === 0 ? 0 : comisionDe(t.monto);
+      if (esPremium(perfil(t.profesional_id))) comision = Math.round(comision / 2);
+      Object.assign(t, {estado:'confirmado', pago, confirmado_at:new Date().toISOString(), comision, comision_pagada: pago === 'app' || comision === 0});
       guardar(); return t;
     },
     async calificarTrabajo(id, n, txt){ Object.assign(trabajo(id), {calificacion:n, resena:txt}); guardar(); },
@@ -650,9 +741,9 @@ async function crearSupabaseApi(){
     : /Password should/i.test(m) ? 'La contraseña tiene que tener al menos 6 caracteres'
     : /Email not confirmed/i.test(m) ? 'Confirmá tu email: te mandamos un link' : m;
   const ok = ({data, error}) => { if (error) throw new Error(traducir(error.message)); return data; };
-  const SEL_PROD = '*, vendedor:cm_profiles!cm_productos_vendedor_id_fkey(id,nombre,tipo), barrio:cm_barrios(id,nombre,zona)';
+  const SEL_PROD = '*, vendedor:cm_profiles!cm_productos_vendedor_id_fkey(id,nombre,tipo,premium_hasta), barrio:cm_barrios(id,nombre,zona)';
   const SEL_PED = '*, comprador:cm_profiles!cm_pedidos_comprador_id_fkey(id,nombre,whatsapp,lote,barrio_id), vendedor:cm_profiles!cm_pedidos_vendedor_id_fkey(id,nombre,whatsapp,tipo)';
-  const PRO_COLS = 'id,rubro,titulo,descripcion,zonas,precio_desde,foto_url,fotos,verificado,activo,es_demo,created_at';
+  const PRO_COLS = 'id,rubro,titulo,descripcion,zonas,precio_desde,foto_url,fotos,verificado,activo,es_demo,vistas,created_at';
   const SEL_TRAB = `*, cliente:cm_profiles!cm_trabajos_cliente_id_fkey(id,nombre,whatsapp,lote,barrio_id), profesional:cm_profesionales!cm_trabajos_profesional_id_fkey(${PRO_COLS}, perfil:cm_profiles!cm_profesionales_id_fkey(nombre,whatsapp,barrio_id))`;
   const T = n => sb.from('cm_' + n);
   const fn = async (accion, datos = {}) => {
@@ -731,13 +822,24 @@ async function crearSupabaseApi(){
     },
     async editarProducto(id, c){ ok(await T('productos').update(c).eq('id', id)); },
     async borrarProducto(id){ ok(await T('productos').delete().eq('id', id)); },
-    async crearPedido(p, d){ return ok(await T('pedidos').insert({ producto_id: p.id, cantidad: d.cantidad, nota: d.nota, fecha_turno: d.fecha_turno, comprador_id: await uid(), vendedor_id: p.vendedor_id }).select(SEL_PED).single()); },
+    async crearPedido(p, d){ const r = ok(await T('pedidos').insert({ producto_id: p.id, cantidad: d.cantidad, nota: d.nota, fecha_turno: d.fecha_turno, comprador_id: await uid(), vendedor_id: p.vendedor_id }).select(SEL_PED).single()); sb.rpc('cm_contar', { pid: p.id, tipo: 'contacto' }); return r; },
     async pedidosVendedor(){ return ok(await T('pedidos').select(SEL_PED).eq('vendedor_id', await uid()).order('created_at', {ascending:false})); },
     async pedidosComprador(){ return ok(await T('pedidos').select(SEL_PED).eq('comprador_id', await uid()).order('created_at', {ascending:false})); },
     async cambiarEstado(id, estado){ ok(await T('pedidos').update({ estado }).eq('id', id)); },
     async calificarPedido(id, n, txt){ ok(await T('pedidos').update({ calificacion: n, resena: txt }).eq('id', id)); },
     async contacto(id){ return ok(await T('profiles').select('whatsapp').eq('id', id).single())?.whatsapp; },
-    async profesionales(){ return (ok(await T('profesionales').select(`${PRO_COLS}, perfil:cm_profiles!cm_profesionales_id_fkey(nombre,barrio_id)`).eq('activo', true)) || []).map(p => ({...p, nombre: p.perfil?.nombre, barrio_id: p.perfil?.barrio_id})); },
+    async profesionales(){ return (ok(await T('profesionales').select(`${PRO_COLS}, perfil:cm_profiles!cm_profesionales_id_fkey(nombre,barrio_id,premium_hasta)`).eq('activo', true)) || []).map(p => ({...p, nombre: p.perfil?.nombre, barrio_id: p.perfil?.barrio_id, premium_hasta: p.perfil?.premium_hasta})); },
+    async contar(pid, tipo){ await sb.rpc('cm_contar', { pid, tipo }); },
+    async contarPro(pid){ await sb.rpc('cm_contar_pro', { pid }); },
+    async renovar(pid){ ok(await sb.rpc('cm_renovar', { pid })); },
+    async subir(pid){ ok(await sb.rpc('cm_subir', { pid })); },
+    async destacarMio(pid, on){ ok(await T('productos').update({ destacado_hasta: on ? new Date(Date.now() + 864e5).toISOString() : null }).eq('id', pid)); },
+    async pedirPremium(){ ok(await sb.rpc('cm_pedir_premium')); },
+    async miSolicitudPremium(){ const id = await uid(); return id ? ok(await T('solicitudes_premium').select('*').eq('user_id', id).eq('estado', 'pendiente').maybeSingle()) : null; },
+    async solicitudesPremium(){ return ok(await T('solicitudes_premium').select('*, perfil:cm_profiles!cm_solicitudes_premium_user_id_fkey(id,nombre,whatsapp,barrio_id,premium_hasta)').eq('estado', 'pendiente').order('created_at')) || []; },
+    async activarPremium(uidp, dias){ return ok(await sb.rpc('cm_activar_premium', { uid: uidp, dias })); },
+    async descartarSolicitud(sid){ ok(await sb.rpc('cm_descartar_solicitud', { sid })); },
+    async subirFotosPro(archivos){ return archivos.length ? await subirFotos(archivos) : []; },
     async statsProfesionales(){ const r = ok(await sb.rpc('cm_stats_profesionales')) || []; return Object.fromEntries(r.map(x => [x.profesional_id, {trabajos: x.trabajos, promedio: Number(x.promedio || 0), cantidad: x.calificaciones, barrios: x.barrios || {}, deuda: Number(x.deuda || 0), pausado: x.pausado}])); },
     async resenasPro(pid){ return ok(await sb.rpc('cm_resenas_profesional', { pid })) || []; },
     async miProfesional(){ const id = await uid(); if (!id) return null; const r = ok(await T('profesionales').select(PRO_COLS).eq('id', id).maybeSingle()); if (!r) return null; const priv = ok(await sb.rpc('cm_mi_ficha_profesional')) || []; return {...r, ...(priv[0] || {})}; },
@@ -795,6 +897,7 @@ function render(){
         <button class="${v==='market'?'on':''}" data-a="ir" data-v="market">Market</button>
         <button class="${v==='bienhecho'?'on':''}" data-a="ir" data-v="bienhecho">Bien Hecho</button>
       </div>
+      <button class="navlink prem-nav" data-a="premium">${yoPremium() ? '★ Premium' : '★ Hacete Premium'}</button>
       ${S.perfil ? `<button class="navlink ${v==='panel'?'on':''}" data-a="ir" data-v="panel">Mi cuenta</button>` : ''}
       ${S.perfil?.is_admin ? `<button class="navlink ${v==='admin'?'on':''}" data-a="ir" data-v="admin">Admin</button>` : ''}
       ${S.perfil ? `<button class="btn sm desk" data-a="publicar">+ Publicar</button>` : `<button class="btn sm" data-a="login">Ingresar</button>`}
@@ -802,7 +905,7 @@ function render(){
     <main id="main"></main>
     <footer class="foot"><div class="wrap g">
       <div><b style="color:#fff">${NOMBRE}</b> · El mercado y los profesionales de tu barrio · Tigre, Pilar y Escobar</div>
-      <div style="display:flex;gap:16px;flex-wrap:wrap"><button data-a="sumarme-pro">Soy profesional</button><button data-a="como-funciona">Cómo funciona</button><button data-a="terminos">Términos y condiciones</button><button data-a="privacidad">Privacidad</button>${S.api.demo ? '<button data-a="reiniciar">Reiniciar datos de prueba</button>' : ''}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap"><button data-a="sumarme-pro">Soy profesional</button><button data-a="premium">Premium</button><button data-a="como-funciona">Cómo funciona</button><button data-a="terminos">Términos y condiciones</button><button data-a="privacidad">Privacidad</button>${S.api.demo ? '<button data-a="reiniciar">Reiniciar datos de prueba</button>' : ''}</div>
     </div></footer>
     <nav class="bottom">
       <button class="${v==='market'?'on':''}" data-a="ir" data-v="market"><span class="ic">⌂</span>Market</button>
@@ -826,7 +929,8 @@ function filtrarMarket(){
   if (orden === 'menor') return l.sort((a, b) => a.precio - b.precio);
   if (orden === 'mayor') return l.sort((a, b) => b.precio - a.precio);
   if (orden === 'nuevos') return l.sort(porFecha);
-  return l.sort((a, b) => (esDestacado(b) - esDestacado(a)) || porFecha(a, b));
+  const subido = (a, b) => new Date(b.subido_at || b.created_at) - new Date(a.subido_at || a.created_at);
+  return l.sort((a, b) => (esDestacado(b) - esDestacado(a)) || (esPremium(b.vendedor) - esPremium(a.vendedor)) || subido(a, b));
 }
 function tarjeta(p){
   const r = S.ratings[p.vendedor_id];
@@ -838,13 +942,13 @@ function tarjeta(p){
     <div class="info">
       <span class="precio">${precioTxt(p)}</span>
       <span class="titulo">${esc(p.titulo)}</span>
-      <span class="meta">${esc(p.barrio?.nombre || '')}${r ? ` · <span class="stars">★</span> ${r.promedio.toFixed(1)}` : ''}</span>
+      <span class="meta">${esc(p.barrio?.nombre || '')}${r ? ` · <span class="stars">★</span> ${r.promedio.toFixed(1)}` : ''}${esPremium(p.vendedor) ? ' · <span class="prem-txt">★ Premium</span>' : ''}</span>
     </div>
   </button>`;
 }
 function prosOrdenados(lista, bid){
   return lista.filter(p => !stat(p.id).pausado).sort((a, b) =>
-    (casasEnBarrio(b.id, bid) - casasEnBarrio(a.id, bid)) || (stat(b.id).trabajos - stat(a.id).trabajos) || (stat(b.id).promedio - stat(a.id).promedio));
+    (esPremium(b) - esPremium(a)) || (casasEnBarrio(b.id, bid) - casasEnBarrio(a.id, bid)) || (stat(b.id).trabajos - stat(a.id).trabajos) || (stat(b.id).promedio - stat(a.id).promedio));
 }
 function bannerBienHecho(){
   const bid = miBarrio();
@@ -914,7 +1018,7 @@ function tarjetaPro(p, bid){
   return `<button class="pro" data-a="ver-pro" data-id="${p.id}">
     <div class="ft">${imgPro(p)}</div>
     <div class="dt">
-      <span class="nm">${esc(p.nombre)} ${p.verificado ? `<span class="ver">✓ Verificado</span>` : ''}</span>
+      <span class="nm">${esc(p.nombre)} ${p.verificado ? `<span class="ver">✓ Verificado</span>` : ''}${esPremium(p) ? ' ' + selloPremium('Destacado') : ''}</span>
       <span class="meta">${rubro(p.rubro).icon} ${esc(p.titulo || rubro(p.rubro).label)}</span>
       <span class="meta">${s.cantidad ? `<span class="stars">${estrellas(s.promedio)}</span> ${s.promedio.toFixed(1)} · ` : ''}${s.trabajos} ${s.trabajos === 1 ? 'trabajo hecho' : 'trabajos hechos'}</span>
       ${casas ? `<span class="confianza">Trabajó en ${casas} ${casas === 1 ? 'casa' : 'casas'} de ${esc(barrioNombre(bid))}</span>` : ''}
@@ -962,7 +1066,7 @@ function renderBienHecho(){
       <div>
         <h2>¿Sos profesional? Conseguí clientes en los barrios.</h2>
         <p>Sumarte es gratis. Recibís pedidos de presupuesto de vecinos de los barrios donde trabajás.</p>
-        <ul><li>Tu perfil con opiniones y trabajos verificados</li><li>Presupuestos y agenda desde el celular</li><li>Cada trabajo confirmado te trae el próximo</li></ul>
+        <ul><li>Tu perfil con opiniones y trabajos verificados</li><li>Presupuestos y agenda desde el celular</li><li>Cada trabajo confirmado te trae el próximo</li><li><b>Premium:</b> mitad de comisión, primero en tu rubro y en la portada (${CONFIG.PREMIUM_PRECIO}/mes)</li></ul>
         <button class="btn" data-a="sumarme-pro">Sumarme como profesional</button>
       </div>
       <div class="pcard"><b>1.er trabajo gratis</b><span>Después, una comisión fija por trabajo confirmado:</span>
@@ -978,10 +1082,10 @@ async function verPro(id){
   const manana = new Date(Date.now() + 864e5);
   const otros = prosOrdenados(S.pros.filter(x => x.id !== p.id && x.rubro === p.rubro && (!bid || (x.zonas || []).includes(bid))), bid).slice(0, 2);
   abrirModal(`
-    <div class="det-foto">${imgPro(p)}</div>
+    <div class="det-foto">${galeriaPro(p)}</div>
     <div class="cuerpo">
       <div class="meta">${rubro(p.rubro).icon} ${rubro(p.rubro).label} · Bien Hecho</div>
-      <h3>${esc(p.nombre)} ${p.verificado ? '<span class="ver">✓ Verificado</span>' : ''}</h3>
+      <h3>${esc(p.nombre)} ${p.verificado ? '<span class="ver">✓ Verificado</span>' : ''}${esPremium(p) ? ' ' + selloPremium('Destacado') : ''}</h3>
       <div class="meta" style="font-size:15px">${esc(p.titulo || '')}</div>
       <div class="kpis" style="margin:14px 0">
         <div class="kpi"><div class="v">${s.cantidad ? s.promedio.toFixed(1) + ' ★' : '-'}</div><div class="l">${s.cantidad} opiniones</div></div>
@@ -1005,6 +1109,7 @@ async function verPro(id){
       </form>`}
     </div>`);
   S.cache.otrosPro = otros.map(o => o.id);
+  if (!propio) S.api.contarPro(p.id).catch(() => {});
   try{
     const rs = await S.api.resenasPro(p.id);
     if (rs.length && $('#resenas')) $('#resenas').innerHTML = rs.map(x => `<div class="resena"><span class="stars">${estrellas(x.calificacion)}</span> <b>${esc(x.autor || '')}</b>${x.barrio_id ? ` · <span class="meta">${esc(barrioNombre(x.barrio_id))}</span>` : ''}<div>${esc(x.resena || '')}</div></div>`).join('');
@@ -1034,7 +1139,7 @@ async function verProducto(id){
       <div class="vend">
         <div class="avatar">${inicial(p.vendedor?.nombre)}</div>
         <div style="flex:1">
-          <b>${esc(p.vendedor?.nombre || 'Vecino')}</b>
+          <b>${esc(p.vendedor?.nombre || 'Vecino')}</b> ${esPremium(p.vendedor) ? selloPremium() : ''}
           <div class="meta">${p.vendedor?.tipo === 'emprendedor' ? 'Emprendedor' : 'Vecino'} · ${esc(p.barrio?.nombre || '')}</div>
           ${r ? `<div class="meta"><span class="stars">${estrellas(r.promedio)}</span> ${r.promedio.toFixed(1)} (${r.cantidad} ${r.cantidad === 1 ? 'venta calificada' : 'ventas calificadas'})</div>` : '<div class="meta">Todavía sin opiniones</div>'}
         </div>
@@ -1054,6 +1159,7 @@ async function verProducto(id){
         <p class="nota">Lo ves, lo pagás directo al vendedor y lo retirás. Comprar en el Market no tiene costo.</p>
       </form>`}
     </div>`);
+  if (!propio) S.api.contar(p.id, 'vista').catch(() => {});
   const form = document.querySelector('[data-f="pedir"]');
   if (form?.cantidad) form.cantidad.addEventListener('input', e => { $('#total-ped').value = pesos(p.precio * (Number(e.target.value) || 1)); });
   try{
@@ -1101,16 +1207,17 @@ async function enviarSolicitud(form){
   } catch(e){ toast(e.message); btn.disabled = false; }
 }
 
-function checkout(titulo, detalle, total, onPagar){
+function checkout(titulo, detalle, total, onPagar, montoTxt){
+  const m = montoTxt || pesos(total);
   abrirModal(`<div class="mp-head">Mercado Pago <span class="tag">Modo prueba</span></div>
     <div class="cuerpo" id="mp">
-      <div class="total-box"><div><div class="meta">${esc(titulo)}</div><div class="meta">${esc(detalle)}</div></div><b>${pesos(total)}</b></div>
+      <div class="total-box"><div><div class="meta">${esc(titulo)}</div><div class="meta">${esc(detalle)}</div></div><b>${m}</b></div>
       <form class="form" data-f="pagar">
         <label>Número de tarjeta<input name="tarjeta" value="4509 9535 6623 3704" inputmode="numeric" required></label>
         <div class="fila"><label>Vencimiento<input name="venc" value="11/30" required></label><label>Código<input name="cvv" value="123" inputmode="numeric" required></label></div>
         <label>Nombre del titular<input name="titular" value="APRO" required></label>
-        <label>Cuotas<select name="cuotas"><option>1 cuota de ${pesos(total)}</option><option>3 cuotas de ${pesos(total/3)}</option><option>6 cuotas de ${pesos(total/6)}</option></select></label>
-        <button class="btn mp full">Pagar ${pesos(total)}</button>
+        ${montoTxt ? '' : `<label>Cuotas<select name="cuotas"><option>1 cuota de ${pesos(total)}</option><option>3 cuotas de ${pesos(total/3)}</option><option>6 cuotas de ${pesos(total/6)}</option></select></label>`}
+        <button class="btn mp full">Pagar ${m}</button>
         <p class="nota">Tarjeta de prueba: no se cobra nada. Con Mercado Pago conectado, el pago se reparte solo entre el profesional y ${NOMBRE}.</p>
       </form>
     </div>`);
@@ -1220,6 +1327,7 @@ function abrirOnboarding(n, tipo = 'vecino'){
 }
 
 // ---------- Publicar (Market) ----------
+const maxFotos = () => yoPremium() ? CONFIG.FOTOS_PREMIUM : CONFIG.FOTOS_GRATIS;
 const opcionesCat = (tipoItem, sel) => CATEGORIAS.filter(c => c.para === tipoItem).map(c => `<option value="${c.id}" ${sel===c.id?'selected':''}>${c.icon} ${c.label}</option>`).join('');
 function abrirPublicar(prod = null){
   if (!S.perfil){ abrirLogin('Para publicar, ingresá o creá tu cuenta.'); return; }
@@ -1234,7 +1342,8 @@ function abrirPublicar(prod = null){
         <button type="button" class="${tipoItem==='servicio'?'on':''}" data-a="tipo-item" data-t="servicio"><b>Servicio</b><span>Clases, belleza, mascotas</span></button>
       </div>
       <input type="hidden" name="tipo_item" value="${tipoItem}">
-      ${prod ? '' : `<div class="fotos-sub" id="prev"><label class="add"><span>📷</span><b>Agregar fotos</b><small>Hasta 6</small><input type="file" name="foto" accept="image/*" multiple hidden></label></div>
+      ${prod || yoPremium() ? '' : `<div class="plan-nota" id="plan-nota">Plan gratis: hasta ${CONFIG.LIMITE_GRATIS} publicaciones activas, ${CONFIG.FOTOS_GRATIS} fotos y ${CONFIG.DIAS_VIGENCIA} días de duración. <a href="#" data-a="premium">Con Premium, sin límites →</a></div>`}
+      ${prod ? '' : `<div class="fotos-sub" id="prev"><label class="add"><span>📷</span><b>Agregar fotos</b><small>Hasta ${maxFotos()}</small><input type="file" name="foto" accept="image/*" multiple hidden></label></div>
       <p class="nota" style="margin-top:-6px">La primera foto es la portada. Tocá una foto para sacarla.</p>`}
       <label>Título<input name="titulo" required minlength="3" maxlength="80" value="${esc(prod?.titulo || '')}" placeholder="Ej: Torta de chocolate para 12"></label>
       <div class="fila">
@@ -1257,10 +1366,12 @@ function abrirPublicar(prod = null){
       d.onclick = () => { S.fotosNuevas.splice(i, 1); pintar(); };
       prev.insertBefore(d, prev.querySelector('.add'));
     });
-    prev.querySelector('.add').hidden = S.fotosNuevas.length >= 6;
+    prev.querySelector('.add').hidden = S.fotosNuevas.length >= maxFotos();
   };
   if (input) input.addEventListener('change', () => {
-    S.fotosNuevas = [...S.fotosNuevas, ...input.files].filter(f => f.type.startsWith('image/')).slice(0, 6);
+    const todas = [...S.fotosNuevas, ...input.files].filter(f => f.type.startsWith('image/'));
+    if (todas.length > maxFotos() && !yoPremium()) toast(`El plan gratis permite ${CONFIG.FOTOS_GRATIS} fotos. Con Premium, hasta ${CONFIG.FOTOS_PREMIUM}.`);
+    S.fotosNuevas = todas.slice(0, maxFotos());
     input.value = ''; pintar();
   });
 }
@@ -1290,6 +1401,8 @@ function abrirSumarmePro(){
       <label>Cómo te presentás<input name="titulo" required maxlength="60" value="${esc(p.titulo || '')}" placeholder="Ej: Electricista matriculado"></label>
       <label>Qué hacés<textarea name="descripcion" rows="3" maxlength="500" required placeholder="Trabajos que hacés, experiencia, urgencias…">${esc(p.descripcion || '')}</textarea></label>
       <label>Precio desde ($)<input type="number" name="precio_desde" min="0" required value="${p.precio_desde ?? ''}"></label>
+      <div><div style="font-size:14px;font-weight:500;margin-bottom:6px">Fotos <span class="ayuda">${yoPremium() ? `Hasta ${CONFIG.FOTOS_PRO_PREMIUM}: tu foto y tus trabajos` : `1 foto de perfil · <a href="#" data-a="premium">con Premium, ${CONFIG.FOTOS_PRO_PREMIUM} fotos de tus trabajos</a>`}</span></div>
+        <div class="fotos-sub" id="prev-pro"><label class="add"><span>📷</span><b>Agregar</b><input type="file" name="foto" accept="image/*" multiple hidden></label></div></div>
       <div><div style="font-size:14px;font-weight:500;margin-bottom:6px">Barrios donde trabajás</div>
         <div class="zonas">${S.barrios.map(b => `<label><input type="checkbox" name="zona" value="${b.id}" ${zonasSel.includes(b.id)?'checked':''}>${esc(b.nombre)}</label>`).join('')}</div></div>
       <p class="nota" style="margin:4px 0 0">Para la ficha de la guardia (solo la ve el cliente que te contrata):</p>
@@ -1300,6 +1413,64 @@ function abrirSumarmePro(){
       <label>Vehículo<input name="vehiculo" value="${esc(p.vehiculo || '')}" placeholder="Ej: Fiat Strada blanca"></label>
       <button class="btn full">${S.miPro ? 'Guardar' : 'Sumarme a Bien Hecho'}</button>
     </form></div>`);
+  const maxPro = yoPremium() ? CONFIG.FOTOS_PRO_PREMIUM : CONFIG.FOTOS_PRO_GRATIS;
+  S.fotosPro = [...(p.fotos && p.fotos.length ? p.fotos : (p.foto_url ? [p.foto_url] : []))].slice(0, maxPro);
+  const prev = $('#prev-pro'), input = prev.querySelector('input');
+  const pintar = () => {
+    prev.querySelectorAll('.mini').forEach(x => x.remove());
+    S.fotosPro.forEach((f, i) => {
+      const d = document.createElement('button'); d.type = 'button'; d.className = 'mini' + (i ? '' : ' portada'); d.title = 'Sacar foto';
+      d.innerHTML = `<img src="${typeof f === 'string' ? esc(f) : URL.createObjectURL(f)}" alt="">${i ? '' : '<em>Perfil</em>'}<span>✕</span>`;
+      d.onclick = () => { S.fotosPro.splice(i, 1); pintar(); };
+      prev.insertBefore(d, prev.querySelector('.add'));
+    });
+    prev.querySelector('.add').hidden = S.fotosPro.length >= maxPro;
+  };
+  input.addEventListener('change', () => {
+    const todas = [...S.fotosPro, ...[...input.files].filter(f => f.type.startsWith('image/'))];
+    if (todas.length > maxPro && !yoPremium()) toast(`El plan gratis permite 1 foto. Con Premium, hasta ${CONFIG.FOTOS_PRO_PREMIUM}.`);
+    S.fotosPro = todas.slice(0, maxPro); input.value = ''; pintar();
+  });
+  pintar();
+}
+
+// ---------- Premium ----------
+const BENEFICIOS = [
+  ['Market', null, null],
+  ['Publicaciones activas', `Hasta ${CONFIG.LIMITE_GRATIS}`, 'Ilimitadas'],
+  ['Duración de cada publicación', `${CONFIG.DIAS_VIGENCIA} días`, 'Sin vencimiento'],
+  ['Fotos por publicación', String(CONFIG.FOTOS_GRATIS), String(CONFIG.FOTOS_PREMIUM)],
+  ['Publicaciones destacadas, primeras en tu barrio', '—', `${CONFIG.MAX_DESTACADAS} a la vez`],
+  ['Subir al inicio', '—', 'Una vez por día'],
+  ['Vistas y contactos de cada publicación', '—', '✓'],
+  ['Sello Premium en tus publicaciones', '—', '✓'],
+  ['Bien Hecho · profesionales', null, null],
+  ['Comisión por trabajo confirmado', 'Completa', '50% menos'],
+  ['Lugar en las búsquedas de tu rubro', 'Normal', 'Primero'],
+  ['Fotos de tus trabajos', String(CONFIG.FOTOS_PRO_GRATIS), String(CONFIG.FOTOS_PRO_PREMIUM)],
+  ['Aparecés en la portada del Market', '—', '✓'],
+  ['Visitas a tu perfil', '—', '✓'],
+];
+async function abrirPremium(){
+  const activo = yoPremium();
+  const sol = S.perfil && !activo ? await S.api.miSolicitudPremium().catch(() => null) : null;
+  const cta = activo
+    ? `<div class="exito">Tu Premium está activo hasta el ${fecha(S.perfil.premium_hasta)}. ¡Gracias por apoyar a ${NOMBRE}!</div>`
+    : !S.perfil ? `<button class="btn full" data-a="login">Ingresá para hacerte Premium</button>`
+    : sol ? `<div class="exito">¡Recibimos tu pedido! Te escribimos por WhatsApp al ${esc(S.perfil.whatsapp)} para coordinar el pago y activarlo.</div>`
+    : S.api.demo ? `<button class="btn mp full" data-a="premium-pagar">Pagar ${CONFIG.PREMIUM_PRECIO} con Mercado Pago</button>`
+    : `<button class="btn full" data-a="premium-pedir">Quiero ser Premium</button><p class="nota" style="text-align:center">Te escribimos por WhatsApp para coordinar el pago. Lo activamos en el día.</p>`;
+  abrirModal(`<div class="cuerpo premium">
+    <span class="sello-prem grande">★ Premium</span>
+    <h3>Vendé más y conseguí más trabajos</h3>
+    <div class="precio-prem"><b>${CONFIG.PREMIUM_PRECIO}</b><span>por mes · cancelás cuando quieras</span></div>
+    <div class="scroll-x"><table class="comp">
+      <thead><tr><th></th><th>Gratis</th><th class="p">Premium</th></tr></thead>
+      <tbody>${BENEFICIOS.map(([b, g, p]) => g === null ? `<tr class="sec"><td colspan="3">${b}</td></tr>` : `<tr><td>${b}</td><td>${g}</td><td class="p">${p}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div id="msg-pub"></div>
+    ${cta}
+  </div>`);
 }
 
 function abrirCalificar(id, tipo, nombre, titulo){
@@ -1348,6 +1519,7 @@ async function renderPanel(){
         <div class="kpi"><div class="v">${ventas.filter(o => o.estado === 'pendiente').length}</div><div class="l">reservas del Market por confirmar</div></div>
         <div class="kpi"><div class="v">${compras.filter(o => o.estado === 'entregado' && !o.calificacion).length + tc.filter(t => t.estado === 'confirmado' && !t.calificacion).length}</div><div class="l">calificaciones pendientes</div></div>
       </div>
+      ${yoPremium() ? '' : `<div class="banner-prem"><div>${selloPremium()}<h3>Hacete Premium por ${CONFIG.PREMIUM_PRECIO} al mes</h3><p>Publicaciones ilimitadas y sin vencimiento, destacadas arriba de todo y estadísticas. Si sos profesional, pagás la mitad de comisión y aparecés primero.</p></div><button class="btn" data-a="premium">Ver beneficios</button></div>`}
       ${esPro ? '' : `<div class="banner-bh"><div><span class="bh-logo">${bhSVG()} Bien Hecho</span><h3>¿Trabajás de electricista, plomero o jardinero?</h3><p>Sumate gratis y recibí pedidos de presupuesto de los barrios donde trabajás.</p></div><button class="btn" data-a="sumarme-pro">Sumarme como profesional</button></div>`}`;
     }
     if (tab === 'negocio'){
@@ -1360,6 +1532,7 @@ async function renderPanel(){
       const facturado = tp.filter(t => t.estado === 'confirmado' && new Date(t.confirmado_at) >= mes).reduce((a, t) => a + Number(t.monto), 0);
       const nuevos = tp.filter(t => t.estado === 'solicitado'), enCurso = tp.filter(t => ['presupuestado','aceptado','terminado'].includes(t.estado)), hechos = tp.filter(t => ['confirmado'].includes(t.estado));
       c.innerHTML = `
+        ${yoPremium() ? `<div class="plan-box prem"><div>${selloPremium('Profesional destacado')} <b>Tu perfil tuvo ${S.miPro?.vistas || 0} visitas</b><span>Aparecés primero en ${esc(rubro(S.miPro?.rubro).label)} y pagás la mitad de comisión por cada trabajo.</span></div></div>` : `<div class="plan-box"><div><b>Pagá la mitad de comisión y aparecé primero</b><span>Con Premium (${CONFIG.PREMIUM_PRECIO}/mes) quedás arriba en tu rubro, en la portada del Market, sumás ${CONFIG.FOTOS_PRO_PREMIUM} fotos de tus trabajos y ves cuántos vecinos miran tu perfil.</span></div><button class="btn sm" data-a="premium">Ver Premium</button></div>`}
         ${s.pausado ? `<div class="error" style="margin-bottom:12px">Tu perfil está pausado porque tenés comisiones con más de ${CONFIG.DIAS_GRACIA} días sin pagar. Pagalas para volver a aparecer en las búsquedas.</div>` : ''}
         <div class="kpis">
           <div class="kpi"><div class="v">${s.cantidad ? s.promedio.toFixed(1) + ' ★' : '-'}</div><div class="l">${s.cantidad} opiniones</div></div>
@@ -1395,22 +1568,36 @@ async function renderPanel(){
     }
     if (tab === 'publicaciones'){
       const mios = await S.api.misProductos(); S.cache.mios = mios;
-      c.innerHTML = mios.length ? `<div class="lista">${mios.map(p => `
-        <div class="item">
+      const prem = yoPremium();
+      const activas = mios.filter(p => p.estado === 'activo' && !vencida({...p, vendedor: S.perfil})).length;
+      const plan = prem
+        ? `<div class="plan-box prem"><div>${selloPremium()} <b>Tus publicaciones no vencen</b><span>Destacá hasta ${CONFIG.MAX_DESTACADAS} y subilas al inicio una vez por día. Premium activo hasta el ${fecha(S.perfil.premium_hasta)}.</span></div></div>`
+        : `<div class="plan-box"><div><b>Plan gratis · ${activas} de ${CONFIG.LIMITE_GRATIS} publicaciones activas</b><span>Duran ${CONFIG.DIAS_VIGENCIA} días y después se pausan solas. Con Premium no vencen, las destacás y ves cuántas personas las miran.</span></div><button class="btn sm" data-a="premium">Ver Premium</button></div>`;
+      const item = p => {
+        const venc = vencida({...p, vendedor: S.perfil});
+        const vig = prem ? 'sin vencimiento' : venc ? '<span class="estado vencida">vencida</span>' : `vence en ${diasPara(p.vence_at)} días`;
+        const stats = prem ? `<span class="stats">👁 ${p.vistas || 0} vistas · 💬 ${p.contactos || 0} contactos</span>` : `<a href="#" class="stats lock" data-a="premium">🔒 Ver vistas y contactos con Premium</a>`;
+        return `<div class="item">
           <div class="mini">${imgProd(p)}</div>
-          <div class="txt"><b>${esc(p.titulo)}</b><span class="meta">${precioTxt(p)} · <span class="estado ${p.estado}">${p.estado}</span>${esDestacado(p) ? ' · destacado' : ''}</span></div>
+          <div class="txt"><b>${esc(p.titulo)}</b><span class="meta">${precioTxt(p)} · <span class="estado ${p.estado}">${p.estado}</span> · ${vig}${esDestacado(p) ? ' · <span class="prem-txt">★ destacada</span>' : ''}</span>${stats}</div>
           <div class="acc">
+            ${venc ? `<button class="btn sm" data-a="renovar" data-id="${p.id}">Renovar ${CONFIG.DIAS_VIGENCIA} días</button>` : ''}
             <button class="btn ghost sm" data-a="editar" data-id="${p.id}">Editar</button>
-            <button class="btn ghost sm" data-a="pausar" data-id="${p.id}" data-e="${p.estado==='activo'?'pausado':'activo'}">${p.estado==='activo'?'Pausar':'Activar'}</button>
-            ${!esDestacado(p) && p.estado === 'activo' ? `<button class="btn sec sm" data-a="pedir-destacar" data-id="${p.id}">Destacar</button>` : ''}
+            ${venc ? '' : `<button class="btn ghost sm" data-a="pausar" data-id="${p.id}" data-e="${p.estado==='activo'?'pausado':'activo'}">${p.estado==='activo'?'Pausar':'Activar'}</button>`}
+            ${p.estado === 'activo' && !venc ? (prem
+              ? `${esDestacado(p) ? `<button class="btn ghost sm" data-a="destacar-mio" data-id="${p.id}" data-on="0">Quitar destacado</button>` : `<button class="btn sec sm" data-a="destacar-mio" data-id="${p.id}" data-on="1">★ Destacar</button>`}<button class="btn sec sm" data-a="subir" data-id="${p.id}">↑ Subir al inicio</button>`
+              : `<button class="btn sec sm" data-a="premium">★ Destacar</button>`) : ''}
             <button class="btn ghost sm" data-a="borrar" data-id="${p.id}">Borrar</button>
           </div>
-        </div>`).join('')}</div>` : `<div class="vacio"><div class="big">🧺</div><p>Todavía no publicaste nada en el Market.</p><button class="btn" data-a="publicar">Publicar gratis</button></div>`;
+        </div>`;
+      };
+      c.innerHTML = plan + (mios.length ? `<div class="lista">${mios.map(item).join('')}</div>` : `<div class="vacio"><div class="big">🧺</div><p>Todavía no publicaste nada en el Market.</p><button class="btn" data-a="publicar">Publicar gratis</button></div>`);
     }
     if (tab === 'ventas'){ const v = await S.api.pedidosVendedor(); c.innerHTML = v.length ? `<div class="lista">${v.map(o => itemPedido(o, 'vendedor')).join('')}</div>` : `<div class="vacio"><div class="big">📬</div><p>Acá vas a ver las reservas de tus publicaciones.</p></div>`; }
     if (tab === 'compras'){ const v = await S.api.pedidosComprador(); S.cache.compras = v; c.innerHTML = v.length ? `<div class="lista">${v.map(o => itemPedido(o, 'comprador')).join('')}</div>` : `<div class="vacio"><div class="big">🛍️</div><p>Todavía no reservaste nada.</p><button class="btn" data-a="ir" data-v="market">Ir al Market</button></div>`; }
     if (tab === 'perfil') c.innerHTML = `
       <form class="form" data-f="perfil" style="max-width:480px">
+        <div class="plan-box ${yoPremium() ? 'prem' : ''}"><div><b>Tu plan: ${yoPremium() ? `Premium hasta el ${fecha(S.perfil.premium_hasta)}` : 'Gratis'}</b><span>${yoPremium() ? 'Publicaciones sin límite y sin vencimiento.' : `Con Premium (${CONFIG.PREMIUM_PRECIO}/mes) publicás sin límites y destacás tus publicaciones.`}</span></div><button type="button" class="btn sm ${yoPremium() ? 'sec' : ''}" data-a="premium">${yoPremium() ? 'Ver beneficios' : 'Hacerme Premium'}</button></div>
         <label>Nombre y apellido<input name="nombre" required value="${esc(S.perfil.nombre)}"></label>
         <div class="fila">
           <label>Barrio<select name="barrio_id">${S.barrios.map(b => `<option value="${b.id}" ${b.id===Number(S.perfil.barrio_id)?'selected':''}>${esc(b.nombre)} (${esc(b.zona)})</option>`).join('')}</select></label>
@@ -1501,7 +1688,7 @@ async function renderAdmin(){
   $('#main').innerHTML = `<div class="wrap page"><h1>Administración</h1><p class="sub">Comisiones de Bien Hecho, profesionales y publicaciones del Market.</p>
     <div id="kpis"></div>
     ${S.api.demo ? '' : `<p style="margin:0 0 14px"><button class="btn sm sec" data-a="borrar-demo">Borrar datos de ejemplo</button> <span class="nota">Hacelo antes del lanzamiento: borra los perfiles, publicaciones y trabajos de ejemplo.</span></p>`}
-    <div class="tabs">${[['comisiones','Comisiones Bien Hecho'],['profesionales','Profesionales'],['productos','Publicaciones del Market'],['usuarios','Usuarios']].map(([k,l]) => `<button class="${tab===k?'on':''}" data-a="admin-tab" data-t="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs">${[['comisiones','Comisiones Bien Hecho'],['premium','Premium'],['profesionales','Profesionales'],['productos','Publicaciones del Market'],['usuarios','Usuarios']].map(([k,l]) => `<button class="${tab===k?'on':''}" data-a="admin-tab" data-t="${k}">${l}</button>`).join('')}</div>
     <div id="contenido"><p class="nota">Cargando…</p></div></div>`;
   try{
     const [trabajos, pros, perfiles, productos] = await Promise.all([S.api.todosTrabajos(), S.api.todosProfesionales(), S.api.perfiles(), S.api.todosProductos()]);
@@ -1514,8 +1701,19 @@ async function renderAdmin(){
       <div class="kpi"><div class="v">${delMes.length}</div><div class="l">trabajos confirmados este mes</div></div>
       <div class="kpi"><div class="v">${pesos(delMes.reduce((s, t) => s + Number(t.comision), 0))}</div><div class="l">comisiones generadas este mes</div></div>
       <div class="kpi"><div class="v">${pesos(pend)}</div><div class="l">comisiones por cobrar</div></div>
+      <div class="kpi"><div class="v">${perfiles.filter(esPremium).length}</div><div class="l">usuarios Premium activos (${perfiles.filter(esPremium).length} × ${CONFIG.PREMIUM_PRECIO} por mes)</div></div>
       <div class="kpi"><div class="v">${productos.filter(p => p.estado === 'activo').length}</div><div class="l">publicaciones activas en el Market</div></div>
     </div>`;
+    if (tab === 'premium'){
+      const sols = await S.api.solicitudesPremium(); S.cache.perfilesAdmin = perfiles;
+      const prems = perfiles.filter(esPremium).sort((a, b) => new Date(a.premium_hasta) - new Date(b.premium_hasta));
+      $('#contenido').innerHTML = `<h3 style="margin:6px 0 10px">Pedidos para hacerse Premium</h3>
+        ${sols.length ? `<div class="lista">${sols.map(x => { const link = waLink(x.perfil?.whatsapp, `¡Hola ${nombreCorto(x.perfil?.nombre)}! Te escribo de ${NOMBRE} por tu pedido de Premium (${CONFIG.PREMIUM_PRECIO} por mes). Te paso cómo pagarlo:`); return `<div class="item"><div class="txt"><b>${esc(x.perfil?.nombre || '')}</b><span class="meta">${esc(barrioNombre(x.perfil?.barrio_id))} · pedido el ${fecha(x.created_at)}</span></div><div class="acc">${link ? `<a class="btn sec sm" href="${link}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<button class="btn sm" data-a="prem-activar" data-id="${x.user_id}" data-d="30">Activar 30 días</button><button class="btn ghost sm" data-a="prem-descartar" data-id="${x.id}">Descartar</button></div></div>`; }).join('')}</div>` : '<p class="nota">No hay pedidos pendientes.</p>'}
+        <h3 style="margin:22px 0 10px">Usuarios Premium (${prems.length})</h3>
+        ${prems.length ? `<div class="lista">${prems.map(p => `<div class="item"><div class="txt"><b>${esc(p.nombre)}</b><span class="meta">${esc(barrioNombre(p.barrio_id))} · vence el ${fecha(p.premium_hasta)} (${diasPara(p.premium_hasta)} días)</span></div><div class="acc"><button class="btn sec sm" data-a="prem-activar" data-id="${p.id}" data-d="30">Sumar 30 días</button><button class="btn ghost sm" data-a="prem-activar" data-id="${p.id}" data-d="0">Quitar</button></div></div>`).join('')}</div>` : '<p class="nota">Todavía no hay usuarios Premium.</p>'}
+        <p class="nota" style="margin-top:16px">Cuando alguien paga, tocá "Activar 30 días". Cada mes, cuando renueva, tocá "Sumar 30 días". Si no renueva, el Premium vence solo.</p>`;
+      return;
+    }
     const c = $('#contenido');
     if (tab === 'comisiones'){
       const filas = pros.map(p => {
@@ -1544,8 +1742,8 @@ async function renderAdmin(){
           <button class="btn ghost sm" data-a="pausar" data-id="${p.id}" data-e="${p.estado==='activo'?'pausado':'activo'}">${p.estado==='activo'?'Pausar':'Activar'}</button>
         </div>
       </div>`).join('')}</div>`;
-    if (tab === 'usuarios') c.innerHTML = `<div class="scroll-x"><table class="tabla"><thead><tr><th>Usuario</th><th>Barrio</th><th>Tipo</th></tr></thead><tbody>
-      ${perfiles.map(p => `<tr><td><b>${esc(p.nombre)}</b><div class="meta">lote ${esc(p.lote)}</div></td><td>${esc(barrioNombre(p.barrio_id))}</td><td>${p.is_admin ? 'admin' : pros.some(x => x.id === p.id) ? 'profesional' : p.tipo}</td></tr>`).join('')}
+    if (tab === 'usuarios') c.innerHTML = `<div class="scroll-x"><table class="tabla"><thead><tr><th>Usuario</th><th>Barrio</th><th>Tipo</th><th>Plan</th></tr></thead><tbody>
+      ${perfiles.map(p => `<tr><td><b>${esc(p.nombre)}</b><div class="meta">lote ${esc(p.lote)}</div></td><td>${esc(barrioNombre(p.barrio_id))}</td><td>${p.is_admin ? 'admin' : pros.some(x => x.id === p.id) ? 'profesional' : p.tipo}</td><td>${esPremium(p) ? `<span class="prem-txt">★ Premium</span> hasta ${fecha(p.premium_hasta)}` : `<button class="btn ghost sm" data-a="prem-activar" data-id="${p.id}" data-d="30">Activar Premium</button>`}</td></tr>`).join('')}
       </tbody></table></div>`;
   } catch(e){ $('#contenido').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
@@ -1643,6 +1841,18 @@ document.addEventListener('click', async e => {
         if (!email){ $('#msg-login').innerHTML = '<div class="error">Escribí tu email y tocá de nuevo "Olvidé mi contraseña".</div>'; break; }
         await S.api.recuperar(email); $('#msg-login').innerHTML = `<div class="exito">Te mandamos un email a ${esc(email)} para crear una contraseña nueva.</div>`; break; }
       case 'privacidad': privacidad(); break;
+      case 'premium': await abrirPremium(); break;
+      case 'premium-pagar': checkout(`${NOMBRE} Premium · 1 mes`, S.perfil.nombre, 0, async () => { await S.api.pedirPremium(); S.perfil = await S.api.perfil(); await recargarDatos(); cerrarModal(); toast('¡Ya sos Premium! Disfrutá los beneficios'); render(); }, CONFIG.PREMIUM_PRECIO); break;
+      case 'premium-pedir': el.disabled = true; await S.api.pedirPremium(); await abrirPremium(); toast('¡Pedido enviado! Te escribimos por WhatsApp'); break;
+      case 'renovar': await S.api.renovar(Number(id)); S.productos = await S.api.productos(); toast(`Renovada por ${CONFIG.DIAS_VIGENCIA} días`); renderPanel(); break;
+      case 'subir': await S.api.subir(Number(id)); S.productos = await S.api.productos(); toast('¡Listo! Tu publicación está arriba de todo'); renderPanel(); break;
+      case 'destacar-mio': await S.api.destacarMio(Number(id), el.dataset.on === '1'); S.productos = await S.api.productos(); toast(el.dataset.on === '1' ? 'Publicación destacada' : 'Destacado quitado'); renderPanel(); break;
+      case 'prem-activar': {
+        const dias = Number(el.dataset.d);
+        if (dias === 0 && el.dataset.ok !== '1'){ el.dataset.ok = '1'; el.textContent = '¿Seguro?'; setTimeout(() => { el.dataset.ok = ''; el.textContent = 'Quitar'; }, 3000); return; }
+        await S.api.activarPremium(id, dias); await recargarDatos(); if (id === S.perfil.id) S.perfil = await S.api.perfil();
+        toast(dias ? 'Premium activado por 30 días' : 'Premium quitado'); renderAdmin(); break; }
+      case 'prem-descartar': await S.api.descartarSolicitud(Number(id)); toast('Pedido descartado'); renderAdmin(); break;
       case 'como-funciona': comoFunciona(); break;
       case 'borrar-demo': {
         if (el.dataset.ok !== '1'){ el.dataset.ok = '1'; el.textContent = '¿Seguro? Se borran todos los ejemplos. Tocá de nuevo'; setTimeout(() => { el.dataset.ok = ''; el.textContent = 'Borrar datos de ejemplo'; }, 4000); return; }
@@ -1742,7 +1952,10 @@ document.addEventListener('submit', async e => {
     if (f === 'profesional'){
       const zonasSel = [...form.querySelectorAll('[name="zona"]:checked')].map(x => Number(x.value));
       if (!zonasSel.length) throw new Error('Elegí al menos un barrio donde trabajás');
-      await S.api.guardarProfesional({ rubro: form.rubro.value, titulo: form.titulo.value.trim(), descripcion: form.descripcion.value.trim(), precio_desde: Number(form.precio_desde.value), zonas: zonasSel, dni: form.dni.value.trim(), patente: form.patente.value.trim(), vehiculo: form.vehiculo.value.trim() });
+      const nuevas = (S.fotosPro || []).filter(f => typeof f !== 'string');
+      const subidas = nuevas.length ? await S.api.subirFotosPro(nuevas) : [];
+      let k = 0; const fotos = (S.fotosPro || []).map(f => typeof f === 'string' ? f : subidas[k++]);
+      await S.api.guardarProfesional({ fotos, foto_url: fotos[0] || null, rubro: form.rubro.value, titulo: form.titulo.value.trim(), descripcion: form.descripcion.value.trim(), precio_desde: Number(form.precio_desde.value), zonas: zonasSel, dni: form.dni.value.trim(), patente: form.patente.value.trim(), vehiculo: form.vehiculo.value.trim() });
       await recargarDatos(); cerrarModal(); toast('¡Listo! Ya sos parte de Bien Hecho'); S.vista = 'panel'; S.tab = 'negocio'; return render();
     }
     if (f === 'calificar'){
