@@ -1,0 +1,69 @@
+
+  /* Country Market + Bien Hecho */
+  .seccion-nav{display:flex;gap:4px;background:rgba(255,255,255,.1);border-radius:999px;padding:4px}
+  .seccion-nav button{border:0;background:transparent;color:#fff;border-radius:999px;padding:8px 14px;font-weight:700;opacity:.8}
+  .seccion-nav button.on{background:#fff;color:var(--verde);opacity:1}
+  @media(max-width:699px){.seccion-nav{display:none}}
+  .hero.bh{--hero-img:none;background:linear-gradient(135deg,#173A2A 0%,#245039 55%,#2f6a4c 100%);min-height:360px}
+  .bh-logo{display:inline-flex;align-items:center;gap:8px;background:var(--amarillo);color:#2a1d02;font-weight:700;border-radius:999px;padding:5px 12px 5px 8px;font-size:14px;margin-bottom:14px}
+  .rubros{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin:18px 0 6px}
+  .rubro{background:#fff;border:1.5px solid var(--linea);border-radius:16px;padding:12px 8px;text-align:center;font-weight:500;font-size:13.5px;display:flex;flex-direction:column;align-items:center;gap:6px;min-height:92px;justify-content:center}
+  .rubro .e{font-size:28px;line-height:1}
+  .rubro.on{border-color:var(--verde);background:var(--verde-claro)}
+  .pros{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 0 30px}
+  @media(min-width:760px){.pros{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .pro{background:#fff;border:1px solid var(--linea);border-radius:var(--radio);display:flex;gap:12px;padding:12px;text-align:left;width:100%;align-items:stretch}
+  .pro:hover{box-shadow:0 10px 24px rgba(23,58,42,.1)}
+  .pro .ft{width:96px;min-height:96px;border-radius:12px;overflow:hidden;flex:none;background:var(--verde-claro);display:grid;place-items:center;font-size:40px}
+  .pro .ft img{width:100%;height:100%;object-fit:cover;display:block}
+  .pro .dt{flex:1;display:flex;flex-direction:column;gap:3px}
+  .pro .nm{font-weight:700;font-size:16px}
+  .ver{display:inline-flex;align-items:center;gap:3px;color:#1E5A36;background:#E1F0E6;border-radius:999px;font-size:11.5px;font-weight:700;padding:2px 8px}
+  .confianza{color:var(--naranja-2);font-weight:700;font-size:13px}
+  .banner-bh{background:var(--verde);color:#fff;border-radius:20px;padding:18px;margin:8px 0 18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  .banner-bh h3{font-family:var(--serif);font-size:22px;margin:0;line-height:1.15}
+  .banner-bh p{margin:0;opacity:.9;font-size:15px}
+  .tira{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:none}
+  .tira::-webkit-scrollbar{display:none}
+  .mini-pro{flex:0 0 200px;scroll-snap-align:start;background:#fff;color:var(--tinta);border:0;border-radius:14px;padding:10px;display:flex;gap:10px;align-items:center;text-align:left}
+  .mini-pro .ft{width:46px;height:46px;border-radius:10px;overflow:hidden;flex:none;background:var(--verde-claro);display:grid;place-items:center;font-size:22px}
+  .mini-pro .ft img{width:100%;height:100%;object-fit:cover}
+  .grupo{background:#fff;border:1px solid var(--linea);border-radius:var(--radio);padding:14px;display:flex;flex-direction:column;gap:10px}
+  .grupo h4{margin:0;font-size:16px}
+  .oferta{border:1px solid var(--linea);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .oferta .m{font-family:var(--serif);font-weight:700;font-size:20px}
+  .oferta.mejor{border-color:var(--verde);background:#F4F8F5}
+  .ficha{background:#fff;border:2px dashed var(--verde);border-radius:16px;padding:16px;font-size:15px;line-height:1.7}
+  .ficha b{display:inline-block;min-width:92px;color:var(--gris);font-weight:500}
+  .aviso{background:#FFF4DC;color:#6B4A07;border-radius:12px;padding:10px 12px;font-size:14px}
+  .tramos{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+  .tramos td{padding:6px 0;border-bottom:1px solid var(--linea)}
+  .tramos td:last-child{text-align:right;font-weight:700}
+  .chk{display:flex!important;flex-direction:row!important;gap:10px;align-items:flex-start;font-weight:400!important}
+  .chk input{width:20px;height:20px;margin-top:2px;flex:none}
+  .zonas{display:flex;flex-wrap:wrap;gap:6px}
+  .zonas label{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:6px;border:1px solid var(--linea);background:#fff;border-radius:999px;padding:6px 10px;font-weight:400!important;font-size:13.5px}
+  .zonas input{width:16px;height:16px}
+  .tabs button{flex:none}
+/* ---- producción: Google, fotos múltiples, galería, legales ---- */
+.btn-google{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px 16px;border-radius:12px;border:1.5px solid var(--linea);background:#fff;font:600 15px/1 inherit;font-family:inherit;color:#1f1f1f;cursor:pointer;transition:background .15s,box-shadow .15s}
+.btn-google:hover{background:#f7f7f7;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.btn-google:disabled{opacity:.6}
+.fotos-sub{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fotos-sub .add,.fotos-sub .mini{aspect-ratio:1;border-radius:12px;overflow:hidden;position:relative}
+.fotos-sub .add{border:1.5px dashed var(--linea);background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;color:var(--gris);font-size:13px;text-align:center}
+.fotos-sub .add span{font-size:24px}
+.fotos-sub .add b{color:var(--verde,#173A2A)}
+.fotos-sub .mini{border:0;padding:0;cursor:pointer;background:#eee}
+.fotos-sub .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.fotos-sub .mini span{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:12px;display:grid;place-items:center}
+.fotos-sub .mini em{position:absolute;left:6px;bottom:6px;background:#F4B740;color:#173A2A;font:700 11px/1 inherit;font-style:normal;padding:4px 7px;border-radius:20px}
+.galeria{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;width:100%;height:100%}
+.galeria::-webkit-scrollbar{display:none}
+.galeria>img,.galeria>.ph{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:center}
+.det-foto{position:relative}
+.puntos{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.puntos i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.55);transition:all .2s}
+.puntos i.on{background:#fff;width:18px;border-radius:4px}
+.legal h4{margin:18px 0 6px;font-size:15px;color:#173A2A}
+.legal p{line-height:1.6;margin:0 0 8px;font-size:14.5px}
