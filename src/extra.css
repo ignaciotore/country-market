@@ -67,3 +67,6 @@
 .puntos i.on{background:#fff;width:18px;border-radius:4px}
 .legal h4{margin:18px 0 6px;font-size:15px;color:#173A2A}
 .legal p{line-height:1.6;margin:0 0 8px;font-size:14.5px}
+.btn-huella{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 16px;border-radius:12px;border:0;background:#173A2A;color:#fff;font:700 15px/1 inherit;font-family:inherit;cursor:pointer;margin-bottom:10px;box-shadow:0 6px 18px rgba(23,58,42,.25)}
+.btn-huella span:first-child{font-size:20px}
+.btn-huella:disabled{opacity:.6}

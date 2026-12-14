@@ -7,6 +7,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://bhgmcqpjrlbsuaptfois.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJoZ21jcXBqcmxic3VhcHRmb2lzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg5Mjc4MjAsImV4cCI6MjA4NDUwMzgyMH0.AirGptESBl2C3rDyWJgU5cCMEe3dQT9lLo1_sdQgPcQ',
   TERMINOS_VERSION: '2026-12',
+  GOOGLE: false,                // pasar a true cuando Google esté activado en Supabase
   // Comisión de Bien Hecho por trabajo confirmado (monto fijo por tramo)
   TRAMOS: [ {hasta: 50000, fee: 1500}, {hasta: 200000, fee: 4000}, {hasta: Infinity, fee: 8000} ],
   DIAS_GRACIA: 7,               // días para pagar la comisión antes de pausar el perfil
@@ -353,6 +354,12 @@ async function crearSupabaseApi(){
   const PRO_COLS = 'id,rubro,titulo,descripcion,zonas,precio_desde,foto_url,fotos,verificado,activo,es_demo,created_at';
   const SEL_TRAB = `*, cliente:cm_profiles!cm_trabajos_cliente_id_fkey(id,nombre,whatsapp,lote,barrio_id), profesional:cm_profesionales!cm_trabajos_profesional_id_fkey(${PRO_COLS}, perfil:cm_profiles!cm_profesionales_id_fkey(nombre,whatsapp,barrio_id))`;
   const T = n => sb.from('cm_' + n);
+  const fn = async (accion, datos = {}) => {
+    const { data, error } = await sb.functions.invoke('cm-auth', { body: { accion, ...datos } });
+    if (error){ let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); }
+    if (data?.error) throw new Error(data.error);
+    return data;
+  };
   const subirFotos = async (archivos) => {
     const id = await uid(); const blobs = await fotosABlobs(archivos); const urls = [];
     for (const [i, blob] of blobs.entries()){
@@ -377,6 +384,25 @@ async function crearSupabaseApi(){
     async registrarPerfil(d){ return ok(await sb.rpc('cm_registrar_perfil', { d })); },
     async borrarDemo(){ return ok(await sb.rpc('cm_borrar_demo')); },
     async registrar(d){
+      await fn('registro', { email: d.email, password: d.password, nombre: d.nombre });
+      ok(await sb.auth.signInWithPassword({ email: d.email, password: d.password }));
+      return { perfil: await this.registrarPerfil({ nombre: d.nombre, barrio_id: d.barrio_id, lote: d.lote, whatsapp: d.whatsapp, tipo: d.tipo, terminos_version: CONFIG.TERMINOS_VERSION }) };
+    },
+    async huellaActivar(){
+      const { startRegistration } = await import('https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13/+esm');
+      const o = await fn('huella_alta_opciones');
+      const response = await startRegistration({ optionsJSON: o.options });
+      await fn('huella_alta_verificar', { challenge_id: o.challenge_id, response, dispositivo: navigator.userAgent.slice(0, 80) });
+    },
+    async huellaEntrar(){
+      const { startAuthentication } = await import('https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13/+esm');
+      const o = await fn('huella_ingreso_opciones');
+      const response = await startAuthentication({ optionsJSON: o.options });
+      const r = await fn('huella_ingreso_verificar', { challenge_id: o.challenge_id, response });
+      ok(await sb.auth.verifyOtp({ token_hash: r.token_hash, type: 'magiclink' }));
+      return await this.perfil();
+    },
+    async _viejoRegistrar(d){
       const r = ok(await sb.auth.signUp({ email: d.email, password: d.password, options: { data: { nombre: d.nombre, barrio_id: String(d.barrio_id), lote: d.lote, whatsapp: d.whatsapp, tipo: d.tipo, terminos_version: CONFIG.TERMINOS_VERSION }, emailRedirectTo: location.origin + location.pathname } }));
       return { perfil: r.session ? await this.perfil() : null, confirmar: !r.session };
     },
@@ -814,14 +840,15 @@ function abrirLogin(aviso = '', modo = 'entrar', tipo = 'vecino'){
     <h3>${modo === 'entrar' ? `Ingresá a ${NOMBRE}` : 'Creá tu cuenta gratis'}</h3>
     ${aviso ? `<p class="sub">${esc(aviso)}</p>` : ''}
     <div id="msg-login"></div>
-    ${S.api.demo ? '' : `<button type="button" class="btn-google" data-a="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg><span>Continuar con Google</span></button>
-      <div class="sep">o con tu email</div>`}
+    ${S.api.demo || !huellaOk() ? '' : `<button type="button" class="btn-huella" data-a="huella-entrar"><span>👆</span><span>Ingresar con huella o Face ID</span></button>`}
+    ${S.api.demo || !CONFIG.GOOGLE ? '' : `<button type="button" class="btn-google" data-a="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg><span>Continuar con Google</span></button>
+      `}
+    ${S.api.demo || (!CONFIG.GOOGLE && !huellaOk()) ? '' : '<div class="sep">o con tu email</div>'}
     ${modo === 'entrar' ? `
       <form class="form" data-f="entrar">
         <label>Email<input type="email" name="email" required autocomplete="email"></label>
         <label>Contraseña<input type="password" name="password" ${S.api.demo ? '' : 'required'} autocomplete="current-password"></label>
         <button class="btn full">Ingresar</button>
-        ${S.api.demo ? '' : '<p class="nota" style="text-align:center;margin:0"><a href="#" data-a="olvide">Olvidé mi contraseña</a></p>'}
       </form>
       <p class="nota" style="text-align:center">¿No tenés cuenta? <a href="#" data-a="modo-registro">Registrate gratis</a></p>` : `
       <form class="form" data-f="registro">
@@ -845,9 +872,24 @@ function abrirLogin(aviso = '', modo = 'entrar', tipo = 'vecino'){
     ${demoUsers}
   </div>`);
 }
+const huellaOk = () => !!(window.PublicKeyCredential && window.isSecureContext);
+const huellaClave = id => 'cm-huella-' + id;
 async function despuesDeEntrar(p){
   if (!p){ const n = await S.api.usuarioSinPerfil(); if (n) return abrirOnboarding(n); return; }
   S.perfil = p; S.cache = {}; S.miPro = await S.api.miProfesional(); cerrarModal(); toast(`¡Hola, ${nombreCorto(p.nombre)}!`); render();
+  ofrecerHuella();
+}
+function ofrecerHuella(){
+  if (S.api.demo || !huellaOk() || !S.perfil) return;
+  try { if (localStorage.getItem(huellaClave(S.perfil.id))) return; } catch {}
+  setTimeout(() => abrirModal(`<div class="cuerpo" style="text-align:center">
+    <div style="font-size:52px;margin:6px 0">👆</div>
+    <h3>Entrá más rápido la próxima vez</h3>
+    <p class="sub">Activá el ingreso con tu huella o Face ID. Tu huella nunca sale del celular.</p>
+    <div id="msg-login"></div>
+    <button class="btn full" data-a="huella-activar">Activar ingreso con huella</button>
+    <p class="nota"><a href="#" data-a="huella-despues">Ahora no</a></p>
+  </div>`), 700);
 }
 // Primer ingreso (por ejemplo con Google): completar barrio, lote y WhatsApp y aceptar los términos
 function abrirOnboarding(n, tipo = 'vecino'){
@@ -1077,6 +1119,7 @@ async function renderPanel(){
         <label>En el Market soy<select name="tipo"><option value="vecino" ${S.perfil.tipo==='vecino'?'selected':''}>Vecino</option><option value="emprendedor" ${S.perfil.tipo==='emprendedor'?'selected':''}>Emprendedor</option></select></label>
         <button class="btn verde">Guardar</button>
         ${esPro ? '' : '<button type="button" class="btn sec" data-a="sumarme-pro">Sumarme a Bien Hecho como profesional</button>'}
+        ${!S.api.demo && huellaOk() ? '<button type="button" class="btn sec" data-a="huella-activar">👆 Activar ingreso con huella en este celular</button>' : ''}
         <button type="button" class="btn ghost" data-a="salir">Cerrar sesión</button>
       </form>`;
   } catch(e){ c.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
@@ -1283,6 +1326,17 @@ document.addEventListener('click', async e => {
       case 'cerrar': case 'cerrar-fondo': cerrarModal(); break;
       case 'login': abrirLogin(); break;
       case 'google': el.disabled = true; await S.api.google(); break;
+      case 'huella-entrar': {
+        el.disabled = true;
+        try { await despuesDeEntrar(await S.api.huellaEntrar()); }
+        catch(err){ el.disabled = false; if (!/cancel|abort|NotAllowed/i.test(err.name + err.message)) $('#msg-login').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+        break; }
+      case 'huella-activar': {
+        el.disabled = true;
+        try { await S.api.huellaActivar(); try { localStorage.setItem(huellaClave(S.perfil.id), '1'); } catch {} cerrarModal(); toast('¡Listo! La próxima vez entrá con tu huella'); }
+        catch(err){ el.disabled = false; const m = /cancel|abort|NotAllowed/i.test(err.name + err.message) ? 'Se canceló. Podés activarla cuando quieras desde Mi cuenta.' : /exclud|already|InvalidState/i.test(err.name + err.message) ? 'Este celular ya tiene la huella activada.' : err.message; const box = $('#msg-login'); if (box) box.innerHTML = `<div class="error">${esc(m)}</div>`; else toast(m); }
+        break; }
+      case 'huella-despues': try { localStorage.setItem(huellaClave(S.perfil.id), 'no'); } catch {} cerrarModal(); break;
       case 'olvide': {
         const email = document.querySelector('[data-f="entrar"] [name="email"]')?.value.trim();
         if (!email){ $('#msg-login').innerHTML = '<div class="error">Escribí tu email y tocá de nuevo "Olvidé mi contraseña".</div>'; break; }
